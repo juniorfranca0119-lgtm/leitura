@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TOQ by OPPA — Proposta de interface: exclusão de conta (mockup, não ativada)</title>
+<style>
+  body{font-family:system-ui,sans-serif;background:#f4f4f5;margin:0;padding:24px;color:#18181b}
+  .note{max-width:720px;margin:0 auto 16px;background:#fef9c3;border:1px solid #eab308;border-radius:12px;padding:12px 16px}
+  .card{max-width:720px;margin:0 auto 20px;background:#fff;border:1px solid #e4e4e7;border-radius:16px;padding:24px}
+  h1{font-size:20px} h2{font-size:16px;margin-top:0}
+  .row{display:flex;justify-content:space-between;gap:16px;border:1px solid #e4e4e7;border-radius:12px;padding:12px 16px;margin:8px 0}
+  .badge{font-size:12px;border-radius:999px;padding:2px 10px;background:#dcfce7}
+  .badge.block{background:#fee2e2}.badge.warn{background:#fef9c3}
+  button{border:0;border-radius:10px;padding:10px 16px;font-weight:600;cursor:pointer}
+  .danger{background:#dc2626;color:#fff}.ghost{background:#fff;border:1px solid #d4d4d8}
+  .primary{background:#18181b;color:#fff} button[disabled]{opacity:.45;cursor:not-allowed}
+  small{color:#52525b}
+</style>
+</head>
+<body>
+<p class="note"><strong>Mockup estático — proposta, não ativada.</strong> Nenhum dado real, nenhuma chamada ao Supabase, nenhum token no navegador. Estados ilustrados com dados fictícios.</p>
+
+<section class="card" aria-label="Estado 1: prévia com transferência">
+  <h1>Excluir minha conta</h1>
+  <p>Antes de excluir, veja o que acontece com as suas campainhas. A propriedade é transferida <strong>antes</strong> da exclusão da conta; nenhuma campainha é apagada automaticamente.</p>
+  <div class="row"><div><strong>Casa</strong><br><small>Você é o único proprietário. A propriedade passará para o membro mais antigo.</small></div><span class="badge">Transferir para Maria S.</span></div>
+  <div class="row"><div><strong>Loja</strong><br><small>Já existe outro proprietário; ele assumirá como responsável principal.</small></div><span class="badge">Transferir para João P.</span></div>
+  <p><small>Os demais membros e os dados das campainhas são preservados. Esta ação não pode ser desfeita depois que a conta for excluída.</small></p>
+  <button class="danger">Transferir e excluir minha conta</button>
+  <button class="ghost">Cancelar</button>
+</section>
+
+<section class="card" aria-label="Estado 2: bloqueado sem membro elegível">
+  <h2>Não é possível excluir a conta ainda</h2>
+  <div class="row"><div><strong>Sítio</strong><br><small>Você é o único proprietário e não há outro membro para receber a propriedade.</small></div><span class="badge block">Bloqueado</span></div>
+  <p>Para continuar, escolha uma opção:</p>
+  <ul>
+    <li>Adicionar outro membro à campainha <strong>Sítio</strong> e tentar novamente; ou</li>
+    <li>Excluir explicitamente a campainha <strong>Sítio</strong> no painel e tentar novamente.</li>
+  </ul>
+  <button class="danger" disabled>Excluir minha conta</button>
+  <button class="primary">Ir para minhas campainhas</button>
+</section>
+
+<section class="card" aria-label="Estado 3: transferência concluída, conta não excluída">
+  <h2>Transferência concluída — conta ainda não excluída</h2>
+  <div class="row"><div><strong>Casa</strong><br><small>Propriedade já transferida para Maria S. Você continua como co-proprietário até a exclusão se completar.</small></div><span class="badge warn">Pendente</span></div>
+  <p>A exclusão da conta falhou no serviço de autenticação. <strong>Sua conta não foi excluída.</strong> Você pode tentar novamente com segurança ou cancelar a preparação pendente (o cancelamento não desfaz a transferência já feita).</p>
+  <button class="danger">Tentar excluir novamente</button>
+  <button class="ghost">Cancelar preparação pendente</button>
+</section>
+</body>
+</html>
