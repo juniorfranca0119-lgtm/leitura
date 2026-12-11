@@ -1,0 +1,15 @@
+[PASS] P0 setup: A cria campainha da sonda :: id=dec80fb1-8288-4ea4-8f21-27df15fcc099 err='' ''
+[PASS] P1 antes da revogação, A lê a própria campainha (RLS ok) :: rc=0 count='1'
+[PASS] P2 sem EXECUTE no helper, SELECT legítimo FALHA (permission denied) :: rc=1 err='ERROR:  permission denied for function is_doorbell_member'
+[PASS] P3 restaurado o EXECUTE, A volta a ler a campainha :: rc=0 count='1'
+[PASS] P4 transação de movimentação executa sem erro :: rc=0 err=''
+[PASS] P5 política passa a referenciar private_probe.is_doorbell_member (mesmo OID) :: saida=['POLICY|private_probe.is_doorbell_member(id)']
+[PASS] P6 trigger passa a referenciar private_probe.set_updated_at (mesmo OID) :: saida=['TRIGGER|CREATE TRIGGER doorbells_updated_at BEFORE UPDATE ON public.doorbells FOR EACH ROW EXECUTE FUNCTION private_probe.set_updated_at()']
+[PASS] P7 DEFAULT passa a referenciar private_probe.gen_short_code(8) (mesmo OID) :: saida=['DEFAULT|private_probe.gen_short_code(8)']
+[PASS] P8 com USAGE+EXECUTE no schema interno, SELECT legítimo funciona :: saida=['SELECT_COUNT|1']
+[PASS] P9 INSERT com DEFAULT movido gera short_code de 8 caracteres :: saida=['MOVE_INSERT|1']
+[PASS] P10 ROLLBACK restaura as funções em public (sonda não altera o estado) :: count='3' err=''
+[PASS] P11 sem USAGE em private_probe2, policy e DEFAULT funcionam só com EXECUTE :: rc=0 saida=['NO_USAGE_SELECT|1', 'NO_USAGE_INSERT|1'] err=''
+[PASS] P12 sem USAGE, chamada SQL direta qualificada é negada (permission denied for schema) :: rc=3 err="ERROR:  permission denied for schema private_probe2\nLINE 1: SELECT private_probe2.is_doorbell_member('dec80fb1-8288-4ea4...\n               ^"
+
+TOTAL: 13/13

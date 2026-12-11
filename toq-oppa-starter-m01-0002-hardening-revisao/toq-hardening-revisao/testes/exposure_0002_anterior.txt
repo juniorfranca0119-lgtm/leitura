@@ -1,0 +1,48 @@
+schema_usage|anon|f|f
+schema_usage|authenticated|f|f
+schema_usage|service_role|f|f
+public|add_owner_as_member||t|{"search_path=\"\""}|{postgres=X/postgres}
+public|gen_short_code|len integer|f|{"search_path=\"\""}|{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+public|get_public_doorbell|p_code text|t|{"search_path=\"\""}|{postgres=X/postgres,service_role=X/postgres}
+public|handle_new_user||t|{"search_path=\"\""}|{postgres=X/postgres}
+public|is_doorbell_member|p_doorbell uuid|t|{"search_path=\"\""}|{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+public|is_doorbell_member_by_folder|p_folder text|t|{"search_path=\"\""}|{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+public|is_doorbell_owner|p_doorbell uuid|t|{"search_path=\"\""}|{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+public|is_doorbell_owner_by_folder|p_folder text|t|{"search_path=\"\""}|{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+public|is_last_owner|p_doorbell uuid, p_user uuid|t|{"search_path=\"\""}|{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+public|prevent_owner_id_change||t|{"search_path=\"\""}|{postgres=X/postgres}
+public|set_updated_at||f|{"search_path=\"\""}|{postgres=X/postgres}
+anon|public|add_owner_as_member|f
+authenticated|public|add_owner_as_member|f
+service_role|public|add_owner_as_member|f
+anon|public|gen_short_code|f
+authenticated|public|gen_short_code|t
+service_role|public|gen_short_code|t
+anon|public|get_public_doorbell|f
+authenticated|public|get_public_doorbell|f
+service_role|public|get_public_doorbell|t
+anon|public|handle_new_user|f
+authenticated|public|handle_new_user|f
+service_role|public|handle_new_user|f
+anon|public|is_doorbell_member|f
+authenticated|public|is_doorbell_member|t
+service_role|public|is_doorbell_member|t
+anon|public|is_doorbell_member_by_folder|f
+authenticated|public|is_doorbell_member_by_folder|t
+service_role|public|is_doorbell_member_by_folder|t
+anon|public|is_doorbell_owner|f
+authenticated|public|is_doorbell_owner|t
+service_role|public|is_doorbell_owner|t
+anon|public|is_doorbell_owner_by_folder|f
+authenticated|public|is_doorbell_owner_by_folder|t
+service_role|public|is_doorbell_owner_by_folder|t
+anon|public|is_last_owner|f
+authenticated|public|is_last_owner|t
+service_role|public|is_last_owner|t
+anon|public|prevent_owner_id_change|f
+authenticated|public|prevent_owner_id_change|f
+service_role|public|prevent_owner_id_change|f
+anon|public|set_updated_at|f
+authenticated|public|set_updated_at|f
+service_role|public|set_updated_at|f
+postgres|public|f|{authenticated=X/postgres,anon=X/postgres,service_role=X/postgres}
