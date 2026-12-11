@@ -1,0 +1,6 @@
+servidor: PostgreSQL 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+DDL da proposta aplicado SOMENTE no banco isolado descartável
+tentativa 1: A=excluiu 1 | B=bloqueado: ultimo proprietario nao pode ser removido | proprietários restantes=1
+tentativa 2: A=bloqueado: ultimo proprietario nao pode ser removido | B=excluiu 1 | proprietários restantes=1
+tentativa 3: A=excluiu 1 | B=bloqueado: ultimo proprietario nao pode ser removido | proprietários restantes=1
+cascata excluir campainha: linhas=1

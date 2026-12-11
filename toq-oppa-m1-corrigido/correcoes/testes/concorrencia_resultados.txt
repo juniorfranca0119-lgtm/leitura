@@ -1,0 +1,9 @@
+servidor: PostgreSQL 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+[PASS] 1 proprietário tentando sair — linhas excluídas=0, proprietários restantes=1
+[PASS] 2 proprietários, um sai — linhas excluídas=1, proprietários restantes=1
+[PASS] proprietário remove membro comum — linhas excluídas=1, proprietários restantes=2
+[FAIL] concorrente tentativa 1: nunca sem proprietário — excluídas A=1 B=1, proprietários restantes=0  <-- VULNERÁVEL: estado persistido sem proprietário
+[FAIL] concorrente tentativa 2: nunca sem proprietário — excluídas A=1 B=1, proprietários restantes=0  <-- VULNERÁVEL: estado persistido sem proprietário
+[FAIL] concorrente tentativa 3: nunca sem proprietário — excluídas A=1 B=1, proprietários restantes=0  <-- VULNERÁVEL: estado persistido sem proprietário
+
+total=6 pass=3 fail=3
