@@ -1,0 +1,52 @@
+            funcao            |          argumentos          | security_definer |  search_path_config  |                      acl                      
+------------------------------+------------------------------+------------------+----------------------+-----------------------------------------------
+ add_owner_as_member          |                              | t                | {search_path=public} | 
+ gen_short_code               | len integer                  | f                |                      | 
+ get_public_doorbell          | p_code text                  | t                | {search_path=public} | {postgres=X/postgres,service_role=X/postgres}
+ handle_new_user              |                              | t                | {search_path=public} | 
+ is_doorbell_member           | p_doorbell uuid              | t                | {search_path=public} | 
+ is_doorbell_member_by_folder | p_folder text                | t                | {search_path=public} | 
+ is_doorbell_owner            | p_doorbell uuid              | t                | {search_path=public} | 
+ is_doorbell_owner_by_folder  | p_folder text                | t                | {search_path=public} | 
+ is_last_owner                | p_doorbell uuid, p_user uuid | t                | {search_path=public} | 
+ prevent_owner_id_change      |                              | t                | {search_path=public} | 
+ set_updated_at               |                              | f                |                      | 
+(11 rows)
+
+     papel     |            funcao            | pode_executar 
+---------------+------------------------------+---------------
+ anon          | add_owner_as_member          | t
+ authenticated | add_owner_as_member          | t
+ service_role  | add_owner_as_member          | t
+ anon          | gen_short_code               | t
+ authenticated | gen_short_code               | t
+ service_role  | gen_short_code               | t
+ anon          | get_public_doorbell          | f
+ authenticated | get_public_doorbell          | f
+ service_role  | get_public_doorbell          | t
+ anon          | handle_new_user              | t
+ authenticated | handle_new_user              | t
+ service_role  | handle_new_user              | t
+ anon          | is_doorbell_member           | t
+ authenticated | is_doorbell_member           | t
+ service_role  | is_doorbell_member           | t
+ anon          | is_doorbell_member_by_folder | t
+ authenticated | is_doorbell_member_by_folder | t
+ service_role  | is_doorbell_member_by_folder | t
+ anon          | is_doorbell_owner            | t
+ authenticated | is_doorbell_owner            | t
+ service_role  | is_doorbell_owner            | t
+ anon          | is_doorbell_owner_by_folder  | t
+ authenticated | is_doorbell_owner_by_folder  | t
+ service_role  | is_doorbell_owner_by_folder  | t
+ anon          | is_last_owner                | t
+ authenticated | is_last_owner                | t
+ service_role  | is_last_owner                | t
+ anon          | prevent_owner_id_change      | t
+ authenticated | prevent_owner_id_change      | t
+ service_role  | prevent_owner_id_change      | t
+ anon          | set_updated_at               | t
+ authenticated | set_updated_at               | t
+ service_role  | set_updated_at               | t
+(33 rows)
+

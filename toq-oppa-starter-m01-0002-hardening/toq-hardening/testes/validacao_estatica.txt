@@ -1,0 +1,41 @@
+[OK ] $$ balanceados (par) count=22
+[OK ] parênteses balanceados abertos=59 fechados=59
+[OK ] statements identificados count=36
+[OK ] sem CREATE TABLE (fora dos corpos de função) encontrado=False
+[OK ] sem ALTER TABLE (fora dos corpos de função) encontrado=False
+[OK ] sem DROP (fora dos corpos de função) encontrado=False
+[OK ] sem CREATE POLICY (fora dos corpos de função) encontrado=False
+[OK ] sem DROP POLICY (fora dos corpos de função) encontrado=False
+[OK ] sem ALTER POLICY (fora dos corpos de função) encontrado=False
+[OK ] sem CREATE TRIGGER (fora dos corpos de função) encontrado=False
+[OK ] sem DROP TRIGGER (fora dos corpos de função) encontrado=False
+[OK ] sem CREATE INDEX (fora dos corpos de função) encontrado=False
+[OK ] sem INSERT (fora dos corpos de função) encontrado=False
+[OK ] sem DELETE FROM (fora dos corpos de função) encontrado=False
+[OK ] sem UPDATE (fora dos corpos de função) encontrado=False
+[OK ] 11 funções redefinidas count=11 funcoes=['add_owner_as_member', 'gen_short_code', 'get_public_doorbell', 'handle_new_user', 'is_doorbell_member', 'is_doorbell_member_by_folder', 'is_doorbell_owner', 'is_doorbell_owner_by_folder', 'is_last_owner', 'prevent_owner_id_change', 'set_updated_at']
+[OK ] search_path vazio em todas as 11 funções count=11
+[OK ] extensions.gen_random_bytes presente 
+[OK ] sem gen_random_bytes sem qualificar 
+[OK ] is_last_owner tem guarda public.is_doorbell_member 
+[OK ] is_last_owner mantém a lógica A1 (exists owner + not exists outro owner) 
+[OK ] is_doorbell_member: sem referência de tabela sem schema achados=[]
+[OK ] is_doorbell_owner: sem referência de tabela sem schema achados=[]
+[OK ] is_last_owner: sem referência de tabela sem schema achados=[]
+[OK ] handle_new_user: sem referência de tabela sem schema achados=[]
+[OK ] add_owner_as_member: sem referência de tabela sem schema achados=[]
+[OK ] get_public_doorbell: sem referência de tabela sem schema achados=[]
+[OK ] REVOKE presente para gen_short_code 
+[OK ] REVOKE presente para set_updated_at 
+[OK ] REVOKE presente para handle_new_user 
+[OK ] REVOKE presente para add_owner_as_member 
+[OK ] REVOKE presente para prevent_owner_id_change 
+[OK ] REVOKE presente para is_doorbell_member 
+[OK ] REVOKE presente para is_doorbell_owner 
+[OK ] REVOKE presente para is_last_owner 
+[OK ] REVOKE presente para is_doorbell_member_by_folder 
+[OK ] REVOKE presente para is_doorbell_owner_by_folder 
+[OK ] REVOKE presente para get_public_doorbell 
+[OK ] hash da 0001 inalterado sha256=ef4a92f45e0ca18f...
+
+FALHAS: 0 (nenhuma)

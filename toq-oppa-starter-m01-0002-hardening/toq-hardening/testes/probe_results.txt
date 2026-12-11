@@ -1,0 +1,7 @@
+[PASS] P1 handle_new_user cria profile sem EXECUTE :: rc=0 profiles='1' err=''
+[PASS] P2 add_owner_as_member cria membership sem EXECUTE :: rc=0 id=a0669f72-c582-47b6-a589-774534333023 members='1' err=''
+[PASS] P3 set_updated_at dispara sem EXECUTE (updated_at > created_at) :: valor='t' err=''
+[PASS] P4 prevent_owner_id_change nega troca de owner_id sem EXECUTE :: rc=1 err='ERROR:  owner_id não pode ser alterado\nCONTEXT:  PL/pgSQL function prevent_owner_id_change() line 4 at RAISE'
+[PASS] P5 set_updated_at dispara para service_role sem EXECUTE :: valor='t' err=''
+
+TOTAL: 5/5

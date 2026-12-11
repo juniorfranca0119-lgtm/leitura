@@ -1,0 +1,23 @@
+                                                                                                                        ?column?                                                                                                                         
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ public|doorbell_members|members_delete_owner_or_self|DELETE|((is_doorbell_owner(doorbell_id) OR (user_id = auth.uid())) AND (NOT is_last_owner(doorbell_id, user_id)))||authenticated
+ public|doorbell_members|members_insert_owner|INSERT||is_doorbell_owner(doorbell_id)|authenticated
+ public|doorbell_members|members_select_member|SELECT|is_doorbell_member(doorbell_id)||authenticated
+ public|doorbells|doorbells_delete_owner|DELETE|is_doorbell_owner(id)||authenticated
+ public|doorbells|doorbells_insert_owner|INSERT||(owner_id = auth.uid())|authenticated
+ public|doorbells|doorbells_select_member|SELECT|is_doorbell_member(id)||authenticated
+ public|doorbells|doorbells_update_owner|UPDATE|is_doorbell_owner(id)|is_doorbell_owner(id)|authenticated
+ public|messages|messages_select_member|SELECT|(EXISTS ( SELECT 1                                                                                                                                                                                       +
+    FROM ring_events r                                                                                                                                                                                                                                  +
+   WHERE ((r.id = messages.ring_event_id) AND is_doorbell_member(r.doorbell_id))))||authenticated
+ public|profiles|profiles_select_own|SELECT|(id = auth.uid())||authenticated
+ public|profiles|profiles_update_own|UPDATE|(id = auth.uid())|(id = auth.uid())|authenticated
+ public|push_subscriptions|push_delete_own|DELETE|(user_id = auth.uid())||authenticated
+ public|push_subscriptions|push_select_own|SELECT|(user_id = auth.uid())||authenticated
+ public|ring_events|rings_select_member|SELECT|is_doorbell_member(doorbell_id)||authenticated
+ storage|objects|facades_delete_owner|DELETE|((bucket_id = 'facades'::text) AND is_doorbell_owner_by_folder((storage.foldername(name))[1]))||authenticated
+ storage|objects|facades_insert_owner|INSERT||((bucket_id = 'facades'::text) AND is_doorbell_owner_by_folder((storage.foldername(name))[1]))|authenticated
+ storage|objects|facades_select_member|SELECT|((bucket_id = 'facades'::text) AND is_doorbell_member_by_folder((storage.foldername(name))[1]))||authenticated
+ storage|objects|facades_update_owner|UPDATE|((bucket_id = 'facades'::text) AND is_doorbell_owner_by_folder((storage.foldername(name))[1]))|((bucket_id = 'facades'::text) AND is_doorbell_owner_by_folder((storage.foldername(name))[1]))|authenticated
+(17 rows)
+
