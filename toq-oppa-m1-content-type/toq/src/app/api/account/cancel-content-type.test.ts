@@ -79,6 +79,24 @@ describe('cancel-preparation — validação estrita do Content-Type', () => {
     expect(cancelSpy()).toHaveBeenCalledTimes(1);
   });
 
+  it('application/json; charset="utf-8": aceito', async () => {
+    const json = await assertSafe(
+      await cancelPOST(rawReq('{}', 'application/json; charset="utf-8"')),
+      200,
+    );
+    expect(json.cancelled).toBe(true);
+    expect(cancelSpy()).toHaveBeenCalledTimes(1);
+  });
+
+  it('application/problem+json; charset=utf-8: aceito', async () => {
+    const json = await assertSafe(
+      await cancelPOST(rawReq('{}', 'application/problem+json; charset=utf-8')),
+      200,
+    );
+    expect(json.cancelled).toBe(true);
+    expect(cancelSpy()).toHaveBeenCalledTimes(1);
+  });
+
   it('application/problem+json: aceito (sufixo +json válido)', async () => {
     const json = await assertSafe(
       await cancelPOST(rawReq('{}', 'application/problem+json')),
@@ -106,6 +124,23 @@ describe('cancel-preparation — validação estrita do Content-Type', () => {
 
   it('application/xml: 400 e RPC não chamada', async () => {
     await assertSafe(await cancelPOST(rawReq('{}', 'application/xml')), 400);
+    expect(cancelSpy()).not.toHaveBeenCalled();
+  });
+
+  it('parâmetros desconhecidos, duplicados ou charset não UTF-8: 400 sem RPC', async () => {
+    for (const contentType of [
+      'application/json; foo=bar',
+      'application/json; charset=utf-8; charset=utf-8',
+      'application/json; charset=banana',
+      'application/json; charset="latin-1"',
+      'application/json; charset="utf-8',
+      'application/json; charset=utf-8; foo=bar',
+      'application/problem+json; charset="utf-8"',
+      'application/problem+json; foo=bar',
+      'application/problem+json; charset=utf-8; charset=utf-8',
+    ]) {
+      await assertSafe(await cancelPOST(rawReq('{}', contentType)), 400);
+    }
     expect(cancelSpy()).not.toHaveBeenCalled();
   });
 
