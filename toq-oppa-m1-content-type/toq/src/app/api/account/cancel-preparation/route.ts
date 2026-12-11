@@ -29,7 +29,7 @@ const bodySchema = z.object({}).strict();
  */
 function isJsonContentType(header: string | null): boolean {
   if (!header) return false;
-  return /^\\s*(?:application\\/json(?:\\s*;\\s*charset\\s*=\\s*(?:utf-8|"utf-8"))?|application\\/problem\\+json(?:\\s*;\\s*charset\\s*=\\s*utf-8)?)\\s*$/i.test(header);
+  return /^\s*(?:application\/json(?:\s*;\s*charset\s*=\s*(?:utf-8|"utf-8"))?|application\/problem\+json(?:\s*;\s*charset\s*=\s*utf-8)?)\s*$/i.test(header);
 }
 
 export async function POST(req: Request) {
