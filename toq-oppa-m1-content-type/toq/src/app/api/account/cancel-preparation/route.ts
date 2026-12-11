@@ -19,40 +19,17 @@ export const dynamic = 'force-dynamic';
  */
 const bodySchema = z.object({}).strict();
 
-/** Token válido de tipo MIME (RFC 9110, tchar). */
-const MIME_TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
-
 /**
- * Verificação estrita do Content-Type: o tipo MIME (antes dos
- * parâmetros) deve ser exatamente `application/json` ou um tipo válido
- * cujo subtipo termine em `+json` (ex.: `application/problem+json`).
- * Prefixos/substrings não bastam: `application/jsonp`, `text/json` e
- * tipos malformados são rejeitados. Parâmetros legítimos
- * (`charset=utf-8`) são aceitos; comparação é case-insensitive e
- * espaços ao redor do `;` são tolerados.
+ * Política deliberadamente restrita para Content-Type desta rota:
+ * aceita application/json e application/problem+json, opcionalmente
+ * com um único charset=utf-8. Para application/json também aceita
+ * charset="utf-8". Parâmetros desconhecidos/duplicados e qualquer
+ * charset diferente são rejeitados; não implementamos um parser MIME
+ * genérico porque esta rota não precisa dessa flexibilidade.
  */
 function isJsonContentType(header: string | null): boolean {
   if (!header) return false;
-  const [mediaType = '', ...parameters] = header.split(';');
-  const mime = mediaType.trim().toLowerCase();
-  const slash = mime.indexOf('/');
-  if (slash <= 0 || slash !== mime.lastIndexOf('/')) return false;
-  const type = mime.slice(0, slash);
-  const subtype = mime.slice(slash + 1);
-  if (!MIME_TOKEN.test(type) || !MIME_TOKEN.test(subtype)) return false;
-  const isJson =
-    mime === 'application/json' ||
-    (subtype.endsWith('+json') && subtype.length > '+json'.length);
-  if (!isJson) return false;
-  // Parâmetros, quando presentes, devem ser nome=valor bem-formados.
-  return parameters.every((parameter) => {
-    const eq = parameter.indexOf('=');
-    if (eq <= 0) return false;
-    const name = parameter.slice(0, eq).trim().toLowerCase();
-    const value = parameter.slice(eq + 1).trim();
-    if (!MIME_TOKEN.test(name) || value === '') return false;
-    return MIME_TOKEN.test(value) || /^"[^"\\\r\n]*"$/.test(value);
-  });
+  return /^\\s*(?:application\\/json(?:\\s*;\\s*charset\\s*=\\s*(?:utf-8|"utf-8"))?|application\\/problem\\+json(?:\\s*;\\s*charset\\s*=\\s*utf-8)?)\\s*$/i.test(header);
 }
 
 export async function POST(req: Request) {
