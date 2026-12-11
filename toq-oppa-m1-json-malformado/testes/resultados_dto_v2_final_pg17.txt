@@ -1,0 +1,48 @@
+servidor: PostgreSQL 17.12 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 7.5.0-3ubuntu1~18.04) 7.5.0, 64-bit
+repetições por cenário crítico: N=12
+[PASS] conc: dois proprietários saindo -> resta exatamente 1 (12/12) — exemplo=['aaaaaaaa-0000-0000-0000-000000000001'] codigos_erro_acumulados={'23514': 12}
+[PASS] conc: remover co-proprietário x prepare do criador (12/12) — exemplo=([{'user_id': 'aaaaaaaa-0000-0000-0000-000000000001', 'prepared': True, 'doorbells': [{'title': 'Casa', 'action': 'promote_and_reassign', 'doorbell_id': 'dddddddd-0000-0000-0000-000000000004', 'successor_user_id': 'cccccccc-0000-0000-0000-000000000003'}], 'can_delete': True}, ('ok', 1, [])], ['aaaaaaaa-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000003'], 'cccccccc-0000-0000-0000-000000000003') codigos_erro_acumulados={'23514': 12}
+[PASS] conc: dois prepare simultâneos sem órfã (12/12) — exemplo=(['aaaaaaaa-0000-0000-0000-000000000001', 'bbbbbbbb-0000-0000-0000-000000000002', 'cccccccc-0000-0000-0000-000000000003'], 'cccccccc-0000-0000-0000-000000000003') codigos_erro_acumulados={'23514': 12}
+[PASS] conc: prepare x remoção do elegível; conta só exclui sem órfã (12/12) — exemplo=([('erro', '23514', 'exclusao de conta bloqueada: campainha sem membro elegivel', '[{"title": "Casa", "action": "blocked", "doorbell_id": "dddddddd-0000-0000-0000-000000000004", "successor_user_id": null}]'), ('ok', 1, [])], ('erro', '23514', 'campainha nao pode ser excluida pela exclusao da conta', None), ['aaaaaaaa-0000-0000-0000-000000000001']) codigos_erro_acumulados={'23514': 24}
+[PASS] conc: prepare x exclusão explícita da campainha (12/12) — exemplo=([{'user_id': 'aaaaaaaa-0000-0000-0000-000000000001', 'prepared': True, 'doorbells': [], 'can_delete': True}, ('ok', 1, [])], False, []) codigos_erro_acumulados={'23514': 24}
+[PASS] conc: rebaixar co-proprietário x prepare do criador (12/12) — exemplo=([{'user_id': 'aaaaaaaa-0000-0000-0000-000000000001', 'prepared': True, 'doorbells': [{'title': 'Casa', 'action': 'promote_and_reassign', 'doorbell_id': 'dddddddd-0000-0000-0000-000000000004', 'successor_user_id': 'bbbbbbbb-0000-0000-0000-000000000002'}], 'can_delete': True}, ('ok', 1, [])], ['aaaaaaaa-0000-0000-0000-000000000001', 'bbbbbbbb-0000-0000-0000-000000000002']) codigos_erro_acumulados={'23514': 24}
+[PASS] conc: conta do criador sem prepare x saída do co-proprietário (12/12) — exemplo=([('erro', '23514', 'campainha nao pode ser excluida pela exclusao da conta', None), ('ok', 1, [])], ['aaaaaaaa-0000-0000-0000-000000000001']) codigos_erro_acumulados={'23514': 36}
+[PASS] conc: múltiplas campainhas, prepare A x prepare B (12/12) — exemplo=(['aaaaaaaa-0000-0000-0000-000000000001', 'bbbbbbbb-0000-0000-0000-000000000002', 'cccccccc-0000-0000-0000-000000000003'], ['aaaaaaaa-0000-0000-0000-000000000001', 'bbbbbbbb-0000-0000-0000-000000000002', 'eeeeeeee-0000-0000-0000-000000000005'], 'cccccccc-0000-0000-0000-000000000003', 'eeeeeeee-0000-0000-0000-000000000005') codigos_erro_acumulados={'23514': 36}
+[PASS] conc: excluir campainha x sair do proprietário (invariante) (12/12) — exemplo=[('ok', 1, []), ('erro', '40P01', 'deadlock detected', 'Process 6982 waits for ShareLock on transaction 2610; blocked by process 6983.\nProcess 6983 waits for ShareLock on transaction 2609; blocked by process 6982.')] codigos_erro_acumulados={'23514': 36, '40P01': 12}
+códigos de erro observados na concorrência: {'23514': 36, '40P01': 12}
+[PASS] ciclo: prepare + Admin API (mock) ok -> conta some, campainha fica com sucessor — 
+[PASS] ciclo: prepare + falha Admin API (mock) -> co-propriedade, sem perda de acesso — 
+[PASS] ciclo: repetição após falha conclui sem órfã — 
+[PASS] ciclo: cancelar retorna true; repetir cancelar retorna false (idempotente) — ('ok', 1, [(True,)]) ('ok', 1, [(False,)])
+[PASS] ciclo: cancelamento NÃO desfaz transferência já confirmada — 
+[PASS] conc: duas preparações do mesmo usuário (idempotente) (12/12) — exemplo=[{'user_id': 'aaaaaaaa-0000-0000-0000-000000000001', 'prepared': True, 'doorbells': [{'title': 'Casa', 'action': 'none', 'doorbell_id': 'dddddddd-0000-0000-0000-000000000004', 'successor_user_id': 'cccccccc-0000-0000-0000-000000000003'}], 'can_delete': True}, {'user_id': 'aaaaaaaa-0000-0000-0000-000000000001', 'prepared': True, 'doorbells': [{'title': 'Casa', 'action': 'promote_and_reassign', 'doorbell_id': 'dddddddd-0000-0000-0000-000000000004', 'successor_user_id': 'cccccccc-0000-0000-0000-000000000003'}], 'can_delete': True}] codigos_erro_acumulados={'23514': 36, '40P01': 12}
+[PASS] ciclo: usuário com preparação pendente não é escolhido sucessor — sucessor=eeeeeeee-0000-0000-0000-000000000005
+[PASS] ciclo: após cancelar, volta a ser elegível a sucessor — sucessor=cccccccc-0000-0000-0000-000000000003
+[PASS] ciclo: interrupção pré-commit desfaz tudo (sem parcial) — 
+[PASS] ciclo: recuperação após interrupção conclui o fluxo — 
+[PASS] ciclo: interrupção pós-prepare mantém acesso e invariante — 
+[PASS] ciclo: retomada pós-interrupção exclui conta sem órfã — 
+[PASS] auditoria: 5 funções private SECURITY DEFINER com search_path vazio — count=5
+[PASS] auditoria: 3 RPCs public SECURITY DEFINER com search_path vazio — count=3
+[PASS] auditoria: anon negado em toq_account_deletion_preview (42501) — ('erro', '42501', 'permission denied for function toq_account_deletion_preview', None)
+[PASS] auditoria: anon negado em toq_prepare_account_deletion (42501) — ('erro', '42501', 'permission denied for function toq_prepare_account_deletion', None)
+[PASS] auditoria: anon negado em toq_cancel_account_deletion_preparation (42501) — ('erro', '42501', 'permission denied for function toq_cancel_account_deletion_preparation', None)
+[PASS] auditoria: authenticated negado em toq_account_deletion_preview (42501) — ('erro', '42501', 'permission denied for function toq_account_deletion_preview', None)
+[PASS] auditoria: authenticated negado em toq_prepare_account_deletion (42501) — ('erro', '42501', 'permission denied for function toq_prepare_account_deletion', None)
+[PASS] auditoria: authenticated negado em toq_cancel_account_deletion_preparation (42501) — ('erro', '42501', 'permission denied for function toq_cancel_account_deletion_preparation', None)
+[PASS] auditoria: tentativas negadas não alteraram nada — 
+[PASS] auditoria: tabela private inacessível para anon — ('erro', '42501', 'permission denied for schema private', None)
+[PASS] auditoria: função private inacessível para anon — ('erro', '42501', 'permission denied for schema private', None)
+[PASS] auditoria: tabela private inacessível para authenticated — ('erro', '42501', 'permission denied for schema private', None)
+[PASS] auditoria: função private inacessível para authenticated — ('erro', '42501', 'permission denied for schema private', None)
+[PASS] auditoria: tabela private inacessível para service_role — ('erro', '42501', 'permission denied for schema private', None)
+[PASS] auditoria: função private inacessível para service_role — ('erro', '42501', 'permission denied for schema private', None)
+[PASS] auditoria: UPDATE direto de owner_id bloqueado — ('erro', 'P0001', 'owner_id não pode ser alterado', None)
+[PASS] auditoria: GUC não autoriza troca de owner_id — ('erro', 'P0001')
+[PASS] auditoria: autorização com txid errado não autoriza owner_id — ('erro', 'P0001', 'owner_id não pode ser alterado', None)
+[PASS] auditoria: autorização válida mas sucessor não-proprietário é bloqueada — ('erro', 'P0001', 'owner_id não pode ser alterado')
+[PASS] auditoria: membro comum não exclui campainha (RLS, 0 linhas) — ('ok', 0, [])
+[PASS] auditoria: proprietário exclui campainha explicitamente (RLS) — ('ok', 1, [])
+[PASS] integridade final: nenhuma campainha sem proprietário — 
+
+43/43 PASS
