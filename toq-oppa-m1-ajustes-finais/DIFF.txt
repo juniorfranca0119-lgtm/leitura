@@ -1,0 +1,200 @@
+diff --git a/src/lib/account/delete-account.ts b/src/lib/account/delete-account.ts
+index 8d701a6..ecd6fd1 100644
+--- a/src/lib/account/delete-account.ts
++++ b/src/lib/account/delete-account.ts
+@@ -174,7 +174,44 @@ export interface SafeAccountDeletionPlan {
+   doorbells: SafeAccountDeletionDoorbell[];
+ }
+ 
+-const NEUTRAL_SUCCESSOR = 'Outro membro da campainha';
++export const NEUTRAL_SUCCESSOR = 'Outro membro da campainha';
++
++const MAX_DISPLAY_NAME_LENGTH = 60;
++const UUID_PATTERN =
++  /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
++const EMAIL_PATTERN = /[^\s@]+@[^\s@]+\.[^\s@]+/;
++
++/**
++ * Valida profiles.display_name antes de expô-lo ao navegador.
++ * O campo é livre: pode conter e-mail, telefone, UUID ou outro dado
++ * inadequado cadastrado pelo usuário. Regra conservadora: só passa
++ * texto curto (até 60 caracteres), com pelo menos 2 letras, composto
++ * apenas por letras Unicode, espaços, hífen, apóstrofo, ponto e no
++ * máximo 2 dígitos não consecutivos em sequência de 3+. Qualquer
++ * suspeita de e-mail, telefone (7+ dígitos ou formato telefônico),
++ * UUID, URL, controle ou símbolo devolve a identificação neutra.
++ * Nunca modifica o perfil no banco.
++ */
++export function safeSuccessorDisplayName(raw: unknown): string {
++  if (typeof raw !== 'string') return NEUTRAL_SUCCESSOR;
++  const name = raw.trim().replace(/\s+/g, ' ');
++  if (!name || name.length > MAX_DISPLAY_NAME_LENGTH) return NEUTRAL_SUCCESSOR;
++  if (/[\u0000-\u001f\u007f]/.test(name)) return NEUTRAL_SUCCESSOR;
++  if (UUID_PATTERN.test(name) || EMAIL_PATTERN.test(name) || name.includes('@')) {
++    return NEUTRAL_SUCCESSOR;
++  }
++  if (/https?:|www\.|:\/\//i.test(name)) return NEUTRAL_SUCCESSOR;
++  const digits = name.replace(/\D/g, '');
++  // Telefone: muitos dígitos, ou formato telefônico (+, parênteses,
++  // sequências longas de dígitos com separadores).
++  if (digits.length >= 7) return NEUTRAL_SUCCESSOR;
++  if (/^\+?[\d\s().-]+$/.test(name) && digits.length >= 4) return NEUTRAL_SUCCESSOR;
++  if (/\d{3,}/.test(name) || digits.length > 2) return NEUTRAL_SUCCESSOR;
++  if (!/^[\p{L} .'’-]+$/u.test(name)) return NEUTRAL_SUCCESSOR;
++  const letters = name.replace(/[^\p{L}]/gu, '');
++  if (letters.length < 2) return NEUTRAL_SUCCESSOR;
++  return name;
++}
+ 
+ function safeMessage(action: AccountDeletionAction): string {
+   switch (action) {
+@@ -200,7 +237,7 @@ export function toSafeAccountDeletionPlan(
+       action: d.action,
+       blocked: d.action === 'blocked',
+       successor_display_name: d.successor_user_id
+-        ? (displayNames.get(d.successor_user_id)?.trim() || NEUTRAL_SUCCESSOR)
++        ? safeSuccessorDisplayName(displayNames.get(d.successor_user_id))
+         : null,
+       message: safeMessage(d.action),
+     })),
+diff --git a/src/lib/account/server-deps.ts b/src/lib/account/server-deps.ts
+index a52ab7f..bbdd1da 100644
+--- a/src/lib/account/server-deps.ts
++++ b/src/lib/account/server-deps.ts
+@@ -1,6 +1,10 @@
+ import 'server-only';
+ 
+-import type { DeleteAccountDeps } from './delete-account';
++import {
++  NEUTRAL_SUCCESSOR,
++  safeSuccessorDisplayName,
++  type DeleteAccountDeps,
++} from './delete-account';
+ import { supabaseAdmin } from '../supabase/admin';
+ 
+ /**
+@@ -44,7 +48,10 @@ export function accountDeletionDeps(): DeleteAccountDeps {
+       const names = new Map<string, string>();
+       if (error || !data) return names;
+       for (const row of data as { id: string; display_name: string | null }[]) {
+-        if (row.display_name?.trim()) names.set(row.id, row.display_name.trim());
++        // display_name é campo livre: validar antes de qualquer saída.
++        // E-mail/telefone/UUID/inválido viram identificação neutra.
++        const safe = safeSuccessorDisplayName(row.display_name);
++        if (safe !== NEUTRAL_SUCCESSOR) names.set(row.id, safe);
+       }
+       return names;
+     },
+diff --git a/src/lib/account/successor-name.test.ts b/src/lib/account/successor-name.test.ts
+new file mode 100644
+index 0000000..f40a3c2
+--- /dev/null
++++ b/src/lib/account/successor-name.test.ts
+@@ -0,0 +1,107 @@
++import { describe, expect, it, vi } from 'vitest';
++
++vi.mock('server-only', () => ({}));
++import {
++  NEUTRAL_SUCCESSOR,
++  resolveSuccessorDisplayNames,
++  safeSuccessorDisplayName,
++  toSafeAccountDeletionPlan,
++  type AccountDeletionPlan,
++  type DeleteAccountDeps,
++} from './delete-account';
++
++const USER = 'aaaaaaaa-0000-0000-0000-000000000001';
++const SUCCESSOR = 'cccccccc-0000-0000-0000-000000000003';
++
++const plan: AccountDeletionPlan = {
++  user_id: USER,
++  can_delete: true,
++  prepared: false,
++  doorbells: [
++    {
++      doorbell_id: 'dddddddd-0000-0000-0000-000000000004',
++      title: 'Casa',
++      action: 'promote_member',
++      successor_user_id: SUCCESSOR,
++    },
++  ],
++};
++
++describe('validação do nome do sucessor (display_name livre)', () => {
++  it('nome comum válido passa, com espaços normalizados', () => {
++    expect(safeSuccessorDisplayName('Maria Clara Souza')).toBe('Maria Clara Souza');
++    expect(safeSuccessorDisplayName('  José   D’Ávila-Neto ')).toBe(
++      'José D’Ávila-Neto',
++    );
++    expect(safeSuccessorDisplayName("Ana O'Brien")).toBe("Ana O'Brien");
++  });
++
++  it.each([null, undefined, '', '   ', 42, {}, []])(
++    'vazio/nulo/inválido (%s) vira identificação neutra',
++    (value) => {
++      expect(safeSuccessorDisplayName(value)).toBe(NEUTRAL_SUCCESSOR);
++    },
++  );
++
++  it.each([
++    'maria@exemplo.com',
++    'Maria <maria@exemplo.com.br>',
++    'contato+maria@empresa.com',
++    'maria@',
++  ])('e-mail %s nunca é exposto', (value) => {
++    expect(safeSuccessorDisplayName(value)).toBe(NEUTRAL_SUCCESSOR);
++  });
++
++  it.each([
++    '+55 91 98765-4321',
++    '55 91 98765 4321',
++    '(91) 98765-4321',
++    '91 98765-4321',
++    '91987654321',
++    '+1 (415) 555-0132',
++    '0800 123 4567',
++    'Tel: 91 3456-7890',
++  ])('telefone %s nunca é exposto', (value) => {
++    expect(safeSuccessorDisplayName(value)).toBe(NEUTRAL_SUCCESSOR);
++  });
++
++  it.each([
++    SUCCESSOR,
++    `Maria ${SUCCESSOR}`,
++    'https://exemplo.com/maria',
++    'www.exemplo.com',
++    'Maria\u0000Clara',
++    'Maria_Souza',
++    '123456',
++    '!!!',
++    'A'.repeat(61),
++    `Maria ${'Clara '.repeat(20)}`,
++  ])('UUID/URL/controle/longo/inadequado %s vira neutro', (value) => {
++    expect(safeSuccessorDisplayName(value)).toBe(NEUTRAL_SUCCESSOR);
++  });
++
++  it('DTO completo: nome inadequado não aparece no JSON final', () => {
++    for (const bad of ['maria@exemplo.com', '+55 91 98765-4321', SUCCESSOR]) {
++      const safe = toSafeAccountDeletionPlan(plan, new Map([[SUCCESSOR, bad]]));
++      const json = JSON.stringify({ ok: true, plan: safe });
++      expect(safe.doorbells[0]?.successor_display_name).toBe(NEUTRAL_SUCCESSOR);
++      expect(json).not.toContain(bad);
++      expect(json).not.toContain(SUCCESSOR);
++      expect(json).not.toContain(USER);
++      expect(json).not.toContain('successor_user_id');
++      expect(json).not.toMatch(/@|98765|service_role|eyJ/);
++    }
++  });
++
++  it('falha na consulta ao perfil vira identificação neutra', async () => {
++    const deps = {
++      successorDisplayNames: vi.fn(async () => {
++        throw new Error('falha interna com detalhe secreto');
++      }),
++    } as unknown as DeleteAccountDeps;
++    const names = await resolveSuccessorDisplayNames(deps, plan);
++    const safe = toSafeAccountDeletionPlan(plan, names);
++    expect(safe.doorbells[0]?.successor_display_name).toBe(NEUTRAL_SUCCESSOR);
++    expect(JSON.stringify(safe)).not.toContain('secreto');
++  });
++});
