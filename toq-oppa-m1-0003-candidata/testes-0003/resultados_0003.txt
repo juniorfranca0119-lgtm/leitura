@@ -1,0 +1,38 @@
+servidor: PostgreSQL 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+[PASS] sequencial: unico proprietario tenta sair (RLS) — resultado=('ok', 0), proprietarios=1
+[PASS] sequencial: DELETE direto (postgres) do ultimo proprietario levanta 23514 sem dados pessoais — resultado=('erro', '23514', 'ultimo proprietario nao pode ser removido'), proprietarios=1
+[PASS] sequencial: service_role (bypassa RLS) tambem e bloqueado pelo trigger — resultado=('erro', '23514', 'ultimo proprietario nao pode ser removido'), proprietarios=1
+[PASS] sequencial: 2 proprietarios, um sai, o restante nao sai — r1=('ok', 1) r2=('ok', 0), proprietarios=1
+[PASS] multiplos proprietarios (3): dois saem, o ultimo nao — r1=('ok', 1) r2=('ok', 1) r3=('ok', 0), proprietarios=1
+[PASS] membro comum removido por proprietario — resultado=('ok', 1), proprietarios=2
+[PASS] membro comum sai sozinho mesmo com 1 proprietario — resultado=('ok', 1), proprietarios=1
+[PASS] sem autorizacao: membro comum/nao-membro nao removem proprietario (RLS 0 linhas) — r1=('ok', 0) r2=('ok', 0) r3=('ok', 0), proprietarios=2
+[PASS] concorrente auto-remocao tentativa 1: exatamente 1 sai, nunca 0 proprietarios — A=('erro', '23514', 'ultimo proprietario nao pode ser removido') B=('ok', 1), proprietarios=1
+[PASS] concorrente auto-remocao tentativa 2: exatamente 1 sai, nunca 0 proprietarios — A=('erro', '23514', 'ultimo proprietario nao pode ser removido') B=('ok', 1), proprietarios=1
+[PASS] concorrente auto-remocao tentativa 3: exatamente 1 sai, nunca 0 proprietarios — A=('erro', '23514', 'ultimo proprietario nao pode ser removido') B=('ok', 1), proprietarios=1
+[PASS] concorrente auto-remocao tentativa 4: exatamente 1 sai, nunca 0 proprietarios — A=('erro', '23514', 'ultimo proprietario nao pode ser removido') B=('ok', 1), proprietarios=1
+[PASS] concorrente auto-remocao tentativa 5: exatamente 1 sai, nunca 0 proprietarios — A=('erro', '23514', 'ultimo proprietario nao pode ser removido') B=('ok', 1), proprietarios=1
+[PASS] concorrente cruzado tentativa 1: exatamente 1 remocao, 1 proprietario restante — AremoveB=('erro', '23514', 'ultimo proprietario nao pode ser removido') BremoveA=('ok', 1), proprietarios=1
+[PASS] concorrente cruzado tentativa 2: exatamente 1 remocao, 1 proprietario restante — AremoveB=('erro', '23514', 'ultimo proprietario nao pode ser removido') BremoveA=('ok', 1), proprietarios=1
+[PASS] concorrente cruzado tentativa 3: exatamente 1 remocao, 1 proprietario restante — AremoveB=('erro', '23514', 'ultimo proprietario nao pode ser removido') BremoveA=('ok', 1), proprietarios=1
+[PASS] concorrente: saida de proprietario nao bloqueia remocao de membro comum — outcome={'member': ('ok', 1), 'leave': ('ok', 1)}, proprietarios=1
+[PASS] cascata: unico proprietario exclui a campainha (com membros) — linhas=1, campainha existe=False
+[PASS] cascata: co-proprietario exclui a campainha — linhas=1, campainha existe=False
+[PASS] concorrente excluir campainha x sair tentativa 1: nunca campainha existente sem proprietario — outcome={'doorbell': ('ok', 1), 'leave': ('erro', '40P01', 'deadlock detected')}, existe=False, proprietarios=0
+[PASS] concorrente excluir campainha x sair tentativa 2: nunca campainha existente sem proprietario — outcome={'doorbell': ('erro', '40P01'), 'leave': ('ok', 1)}, existe=True, proprietarios=1
+[PASS] concorrente excluir campainha x sair tentativa 3: nunca campainha existente sem proprietario — outcome={'doorbell': ('erro', '40P01'), 'leave': ('ok', 1)}, existe=True, proprietarios=1
+[PASS] conta do criador excluida: campainha apagada em cascata mesmo com co-proprietario (pre-existente) — campainha existe=False
+[PASS] conta do unico proprietario nao-criador: exclusao NAO bloqueada (escolha documentada), campainha fica sem proprietario — resultado=ok, existe=True, proprietarios=0
+[PASS] conta de co-proprietario excluida: resta 1 proprietario — existe=True, proprietarios=1
+[PASS] lote: DELETE dos 2 proprietarios num comando aborta e nao persiste nenhum — resultado=('erro', '23514'), proprietarios=2
+[PASS] lote: proprietario + membro comum com outro proprietario restante funciona — linhas=2, proprietarios=1
+[PASS] deadlock multi-campainha: no maximo um commit e nenhuma campainha sem proprietario — outcome={'T1': 'abort 40P01', 'T2': 'commit'}, proprietarios D=1 D2=1
+[PASS] funcao em private, SECURITY DEFINER, search_path vazio, EXECUTE negado a API/PUBLIC — row=('private', True, 'search_path=""', False, False, False, False)
+[PASS] trigger existe e nao e interno — count=1
+[PASS] default privileges pos-0002: funcao nova em private nasce sem EXECUTE para API — probe=(False, False, False)
+[PASS] chamada direta/RPC da funcao de trigger negada a authenticated — resultado=erro 42501
+[PASS] regressao F1: INSERT sem RETURNING + SELECT separado pelo UUID — linhas visiveis=1
+[PASS] regressao: proprietario removido nao le mais a campainha — linhas visiveis=0, proprietarios=1
+[PASS] reaplicar a candidata nao quebra e protecao continua ativa — reaplicacao=ok, remocao=('ok', 0), proprietarios=1
+
+total=35 pass=35 fail=0
