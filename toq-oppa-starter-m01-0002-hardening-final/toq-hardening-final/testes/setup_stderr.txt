@@ -1,0 +1,4 @@
+psql:/home/hatch/workspace/toq-hardening-final/testes/setup_stubs.sql:84: WARNING:  "wal_level" is insufficient to publish logical changes
+HINT:  Set "wal_level" to "logical" before creating subscriptions.
+psql:/home/hatch/workspace/toq-revisao-0001/toq/supabase/migrations/0001_init.sql:14: NOTICE:  extension "pgcrypto" already exists, skipping
+psql:/home/hatch/workspace/toq-hardening-final/supabase/migrations/0002_security_hardening.sql:450: NOTICE:  schema "extensions" already exists, skipping

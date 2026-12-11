@@ -1,0 +1,4 @@
+ef4a92f45e0ca18f4305913f3872a76965cb292bc5dac3b392b65aa4ccbcb34e  /home/hatch/workspace/toq-revisao-0001/toq/supabase/migrations/0001_init.sql
+7d593239628a15adb1de367442dd2eb1c5612f310b505a06cce0add73d91c70d  /home/hatch/workspace/toq-hardening/supabase/migrations/0002_security_hardening.sql
+5000fde173a397d938aeae605629dfe818f19cd5fc650b55780bd81b727633d8  /home/hatch/workspace/toq-hardening-revisao/supabase/migrations/0002_security_hardening.sql
+1b7d66c01c441be0d18d06bbd3c0c34a032a0d206d70676ffbc55a2b6fe8238a  /home/hatch/workspace/toq-hardening-final/supabase/migrations/0002_security_hardening.sql

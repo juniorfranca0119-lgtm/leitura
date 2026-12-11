@@ -1,0 +1,94 @@
+--- /home/hatch/workspace/toq-hardening-revisao/supabase/migrations/0002_security_hardening.sql	2026-12-11 15:48:51.224947063 +0000
++++ /home/hatch/workspace/toq-hardening-final/supabase/migrations/0002_security_hardening.sql	2026-12-11 16:11:30.843517530 +0000
+@@ -1,16 +1,23 @@
+ -- =====================================================================
+--- TOQ by OPPA — migration complementar 0002 REVISADA
++-- TOQ by OPPA — migration complementar 0002 FINAL
+ -- Endurecimento de segurança + redução da exposição RPC dos helpers
+ --
+ -- Base obrigatória: estado pós-0001_init.sql Revisão 2 (CONGELADA).
+ --   SHA-256 da 0001:
+ --   ef4a92f45e0ca18f4305913f3872a76965cb292bc5dac3b392b65aa4ccbcb34e
+ --
+--- Premissa: a 0002 anterior (SHA-256
+--- 7d593239628a15adb1de367442dd2eb1c5612f310b505a06cce0add73d91c70d)
+--- nunca foi aplicada. Esta versão a substitui como candidata e deve
+--- transformar diretamente o estado pós-0001. Ela não é uma migration
+--- incremental para um banco onde a 0002 anterior já tenha sido aplicada.
++-- Premissa: as versões anteriores da 0002 (SHA-256
++-- 7d593239628a15adb1de367442dd2eb1c5612f310b505a06cce0add73d91c70d e
++-- 5000fde173a397d938aeae605629dfe818f19cd5fc650b55780bd81b727633d8)
++-- nunca foram aplicadas. Esta versão final as substitui como candidata
++-- e deve transformar diretamente o estado pós-0001. Ela não é uma
++-- migration incremental para um banco onde uma 0002 anterior já tenha
++-- sido aplicada.
++--
++-- Diferença para a 0002 revisada (revisão RPC): somente a seção 8
++-- restaura, de forma restrita ao schema `extensions`, o default de
++-- EXECUTE para PUBLIC em funções futuras criadas por `postgres`
++-- (ver justificativa na seção 8). Nenhuma outra instrução mudou.
+ --
+ -- Objetivo principal:
+ --   * mover os helpers internos de RLS/Storage, gen_short_code e as
+@@ -31,6 +38,18 @@
+ -- fronteira destinada à chamada pelo servidor, mas continua executável
+ -- exclusivamente por `service_role`.
+ --
++-- ATOMICIDADE: este arquivo propositalmente NÃO contém BEGIN/COMMIT.
++-- Todas as instruções são compatíveis com uma única transação. O
++-- método recomendado de aplicação é `supabase db push` (CLI), que
++-- executa cada migration dentro de uma transação junto com o registro
++-- em supabase_migrations.schema_migrations. Um COMMIT dentro do
++-- arquivo encerraria essa transação antes do registro no histórico e
++-- quebraria a atomicidade entre migration e histórico. Se o SQL
++-- Editor for usado como alternativa, envolva manualmente, numa única
++-- execução: BEGIN; <conteúdo deste arquivo> <insert no histórico>
++-- COMMIT; — nunca execute o arquivo em autocommit instrução a
++-- instrução, pois uma falha no meio deixaria estado parcial.
++--
+ -- Esta migration NÃO altera tabelas, colunas, tipos, índices, buckets,
+ -- publicação Realtime nem a semântica das 17 políticas. As referências
+ -- das políticas, dos triggers e do DEFAULT de doorbells.short_code são
+@@ -403,6 +422,24 @@
+ -- migration que a criar. Isto vale também para service_role. Funções
+ -- criadas por outro papel não são cobertas por estas linhas e exigem
+ -- revisão própria.
++--
++-- Correção da revisão final — alcance do revoke global: sem um
++-- contrapeso, o revoke global também alcançaria funções futuras
++-- criadas por `postgres` no schema `extensions`. Extensões instaladas
++-- ou atualizadas como `postgres` (ex.: pelo Dashboard) criam funções
++-- de biblioteca que convencionalmente dependem de EXECUTE amplo;
++-- sem ele, nasceriam inacessíveis aos papéis da aplicação
++-- (demonstrado em PostgreSQL 17.12 isolado com pg_trgm:
++-- similarity() sem EXECUTE para PUBLIC/authenticated). Como
++-- `extensions` não é schema exposto da Data API, restaurar o default
++-- somente nele não reabre exposição RPC e preserva o uso normal de
++-- extensões futuras. Defaults por schema somam-se ao global, portanto
++-- esta linha não afeta `public`/`private`, que continuam fechados.
++-- Não se restaura default em auth/storage/realtime/graphql_public:
++-- são schemas da plataforma (funções criadas pelos papéis internos
++-- dela, não cobertos aqui) ou expostos (graphql_public); função
++-- futura de `postgres` nesses schemas deve nascer fechada e receber
++-- GRANT explícito se precisar ser chamável.
+ -- ---------------------------------------------------------------------
+ alter default privileges for role postgres
+   revoke execute on functions from public;
+@@ -410,11 +447,15 @@
+   revoke execute on functions from anon, authenticated, service_role;
+ alter default privileges for role postgres in schema private
+   revoke execute on functions from anon, authenticated, service_role;
++create schema if not exists extensions;
++alter default privileges for role postgres in schema extensions
++  grant execute on functions to public;
+ 
+ -- ---------------------------------------------------------------------
+--- Fim da migration 0002 revisada.
++-- Fim da migration 0002 final.
+ -- Não altera a semântica das 17 políticas, dos triggers ou do DEFAULT;
+ -- apenas move funções internas para `private`, redefine-as com
+ -- search_path vazio, restringe privilégios, limita gen_short_code e
+--- fecha os defaults de EXECUTE de funções futuras criadas por postgres.
++-- fecha os defaults de EXECUTE de funções futuras criadas por postgres
++-- (com restore restrito ao schema `extensions`, seção 8).
+ -- =====================================================================

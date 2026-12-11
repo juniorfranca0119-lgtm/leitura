@@ -1,0 +1,9 @@
+[PASS] A0 nenhuma instrução fora de transação e nenhum BEGIN/COMMIT no arquivo :: encontradas=[]
+[PASS] A1 CLI (tx única arquivo+histórico): sucesso integral :: rc=0 estado={'private_schema': '1', 'helper_public': '0', 'helper_private': '1', 'hist_0002': '1'} err='psql:/home/hatch/workspace/toq-hardening-final/testes/_atomic_a1.sql:451: NOTICE:  schema "extension'
+[PASS] A2 CLI com falha no insert do histórico: rollback integral da migration :: rc=3 estado={'private_schema': '0', 'helper_public': '1', 'helper_private': '0', 'hist_0002': '1'} err='psql:/home/hatch/workspace/toq-hardening-final/testes/_atomic_a1.sql:451: NOTICE:  schema "extension'
+[PASS] A3 falha no meio + transação única: nada aplicado (estado pós-0001) :: rc=3 estado={'private_schema': '0', 'helper_public': '1', 'helper_private': '0', 'hist_0002': '0'} err='psql:/home/hatch/workspace/toq-hardening-final/testes/_atomic_sabotaged.sql:226: ERROR:  division by'
+[PASS] A4 falha no meio SEM transação: estado parcial persiste (método errado) :: rc=3 estado={'private_schema': '1', 'helper_public': '0', 'helper_private': '1', 'hist_0002': '0'} err='psql:/home/hatch/workspace/toq-hardening-final/testes/_atomic_sabotaged.sql:226: ERROR:  division by'
+[PASS] A5 COMMIT interno: migration persiste apesar de falha posterior no histórico :: rc=3 estado={'private_schema': '1', 'helper_public': '0', 'helper_private': '1', 'hist_0002': '1'} err='psql:/home/hatch/workspace/toq-hardening-final/testes/_atomic_inner_commit.sql:451: NOTICE:  schema '
+[PASS] A6 wrapper manual BEGIN/arquivo/histórico/COMMIT numa execução: sucesso integral :: rc=0 estado={'private_schema': '1', 'helper_public': '0', 'helper_private': '1', 'hist_0002': '1'} err='psql:/home/hatch/workspace/toq-hardening-final/testes/_atomic_a1.sql:451: NOTICE:  schema "extension'
+
+TOTAL: 7/7

@@ -1,0 +1,17 @@
+[PASS] D1 baseline: função nova de postgres nasce com EXECUTE p/ PUBLIC :: valor='t' err=''
+[PASS] D2 revoke só IN SCHEMA não remove o default global de PUBLIC (função continua executável por PUBLIC) :: valor='t' err=''
+[PASS] D3-public revoke global: função nova em public sem EXECUTE p/ PUBLIC :: valor='f' err=''
+[PASS] D3-private revoke global: função nova em private sem EXECUTE p/ PUBLIC :: valor='f' err=''
+[PASS] D3-auth revoke global: função nova em auth sem EXECUTE p/ PUBLIC :: valor='f' err=''
+[PASS] D3-extensions revoke global: função nova em extensions sem EXECUTE p/ PUBLIC :: valor='f' err=''
+[PASS] D4-extensions grant por schema restaura PUBLIC só em extensions :: valor='t' err=''
+[PASS] D4-public public continua fechado após restore em extensions :: valor='f' err=''
+[PASS] D5 função criada por outro papel mantém EXECUTE p/ PUBLIC (defaults de postgres não cobrem) :: cria rc=0 valor='t' err=''
+[PASS] D6-instala pg_trgm instala como postgres após revoke global :: rc=0 err=''
+[PASS] D6-public similarity() da extensão nasce SEM EXECUTE p/ PUBLIC :: valor='f' err=''
+[PASS] D6-authenticated authenticated NÃO executa similarity() sem grant explícito :: valor='f' err=''
+[PASS] D7-instala pg_trgm instala como postgres com restore em extensions :: rc=0 err=''
+[PASS] D7-public similarity() nasce COM EXECUTE p/ PUBLIC (uso normal preservado) :: valor='t' err=''
+[PASS] D7-public-fechado função nova em public continua sem EXECUTE p/ PUBLIC :: valor='f' err=''
+
+TOTAL: 15/15
