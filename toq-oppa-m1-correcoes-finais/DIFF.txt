@@ -1,0 +1,1041 @@
+diff --git a/src/app/api/account/cancel-preparation/route.ts b/src/app/api/account/cancel-preparation/route.ts
+new file mode 100644
+index 0000000..c968712
+--- /dev/null
++++ b/src/app/api/account/cancel-preparation/route.ts
+@@ -0,0 +1,59 @@
++import { NextResponse } from 'next/server';
++import { z } from 'zod';
++import { cancelAccountDeletionPreparation } from '@/lib/account/delete-account';
++import { accountDeletionDeps } from '@/lib/account/server-deps';
++import { supabaseServer } from '@/lib/supabase/server';
++
++export const runtime = 'nodejs';
++export const dynamic = 'force-dynamic';
++
++/**
++ * Cancelamento da própria preparação pendente de exclusão de conta.
++ * Depende da RPC da candidata 0003 (ainda NÃO aplicada): sem ela, a
++ * resposta é erro seguro e nada é alterado.
++ *
++ * O usuário é identificado somente pela sessão autenticada; nenhum
++ * userId é aceito do corpo. service_role fica no servidor. Cancelar
++ * remove a marca de preparação, mas não desfaz transferências já
++ * confirmadas nem exclui a conta.
++ */
++const bodySchema = z.object({}).strict();
++
++export async function POST(req: Request) {
++  const supabase = await supabaseServer();
++  const {
++    data: { user },
++  } = await supabase.auth.getUser();
++  if (!user) {
++    return NextResponse.json(
++      { error: { code: 'UNAUTHORIZED', message: 'Entre na sua conta para continuar.' } },
++      { status: 401 },
++    );
++  }
++
++  const raw = await req.json().catch(() => ({}));
++  if (!bodySchema.safeParse(raw ?? {}).success) {
++    return NextResponse.json(
++      { error: { code: 'INVALID_INPUT', message: 'Dados inválidos.' } },
++      { status: 400 },
++    );
++  }
++
++  const result = await cancelAccountDeletionPreparation(accountDeletionDeps(), user.id);
++  switch (result.status) {
++    case 'cancelled':
++      return NextResponse.json({ ok: true, cancelled: true, message: result.message });
++    case 'not_found':
++      return NextResponse.json({ ok: true, cancelled: false, message: result.message });
++    case 'unavailable':
++      return NextResponse.json(
++        { error: { code: 'UNAVAILABLE', message: result.message }, retryable: false },
++        { status: 503 },
++      );
++    case 'error':
++      return NextResponse.json(
++        { error: { code: 'INTERNAL', message: result.message }, retryable: result.retryable },
++        { status: 500 },
++      );
++  }
++}
+diff --git a/src/app/api/account/delete/route.ts b/src/app/api/account/delete/route.ts
+index 8c94504..b2bf0ef 100644
+--- a/src/app/api/account/delete/route.ts
++++ b/src/app/api/account/delete/route.ts
+@@ -3,10 +3,12 @@ import { z } from 'zod';
+ import {
+   deleteAccount,
+   previewAccountDeletion,
++  resolveSuccessorDisplayNames,
++  toSafeAccountDeletionPlan,
+   type DeleteAccountDeps,
+   type DeleteAccountResult,
+ } from '@/lib/account/delete-account';
+-import { supabaseAdmin } from '@/lib/supabase/admin';
++import { accountDeletionDeps } from '@/lib/account/server-deps';
+ import { supabaseServer } from '@/lib/supabase/server';
+ 
+ export const runtime = 'nodejs';
+@@ -17,44 +19,35 @@ export const dynamic = 'force-dynamic';
+  * Depende da migration candidata 0003 revisada (ainda NÃO aplicada):
+  * sem ela, as RPCs não existem e a rota responde erro sem excluir nada.
+  *
+- * O userId vem somente da sessão autenticada. service_role fica no
+- * servidor; nada aqui é exposto ao navegador além do plano da própria
+- * conta (ids/títulos das próprias campainhas e ação necessária).
++ * Privacidade: o userId vem somente da sessão autenticada e a resposta
++ * é um DTO seguro mínimo — nunca successor_user_id, plano bruto da RPC,
++ * e-mail, telefone, token ou detalhe interno de erro de banco.
+  */
+ const bodySchema = z.discriminatedUnion('action', [
+-  z.object({ action: z.literal('preview') }),
+-  z.object({ action: z.literal('delete'), confirm: z.literal(true) }),
++  z.object({ action: z.literal('preview') }).strict(),
++  z.object({ action: z.literal('delete'), confirm: z.literal(true) }).strict(),
+ ]);
+ 
+-function deps(): DeleteAccountDeps {
+-  const admin = supabaseAdmin();
+-  return {
+-    preview: async (userId) => {
+-      const { data, error } = await admin.rpc('toq_account_deletion_preview', {
+-        p_user: userId,
++async function respond(deps: DeleteAccountDeps, result: DeleteAccountResult) {
++  switch (result.status) {
++    case 'preview': {
++      const names = await resolveSuccessorDisplayNames(deps, result.plan);
++      return NextResponse.json({
++        ok: true,
++        plan: toSafeAccountDeletionPlan(result.plan, names),
+       });
+-      return { data, error };
+-    },
+-    prepare: async (userId) => {
+-      const { data, error } = await admin.rpc('toq_prepare_account_deletion', {
+-        p_user: userId,
++    }
++    case 'deleted': {
++      const names = await resolveSuccessorDisplayNames(deps, result.plan);
++      return NextResponse.json({
++        ok: true,
++        deleted: true,
++        plan: toSafeAccountDeletionPlan(result.plan, names),
+       });
+-      return { data, error };
+-    },
+-    deleteAuthUser: async (userId) => {
+-      const { error } = await admin.auth.admin.deleteUser(userId);
+-      return { error };
+-    },
+-  };
+-}
+-
+-function respond(result: DeleteAccountResult) {
+-  switch (result.status) {
+-    case 'preview':
+-      return NextResponse.json({ ok: true, plan: result.plan });
+-    case 'deleted':
+-      return NextResponse.json({ ok: true, deleted: true, plan: result.plan });
+-    case 'blocked':
++    }
++    case 'blocked': {
++      const names = await resolveSuccessorDisplayNames(deps, result.plan);
++      const safe = toSafeAccountDeletionPlan(result.plan, names);
+       return NextResponse.json(
+         {
+           error: {
+@@ -62,13 +55,11 @@ function respond(result: DeleteAccountResult) {
+             message:
+               'Exclua estas campainhas ou adicione um membro elegível antes de excluir a conta.',
+           },
+-          blocked: result.blocked.map((d) => ({
+-            doorbell_id: d.doorbell_id,
+-            title: d.title,
+-          })),
++          blocked: safe.doorbells.filter((d) => d.blocked),
+         },
+         { status: 409 },
+       );
++    }
+     case 'prepared_but_account_not_deleted':
+       return NextResponse.json(
+         {
+@@ -115,9 +106,10 @@ export async function POST(req: Request) {
+     );
+   }
+ 
++  const deps = accountDeletionDeps();
+   const result =
+     parsed.data.action === 'preview'
+-      ? await previewAccountDeletion(deps(), user.id)
+-      : await deleteAccount(deps(), user.id);
+-  return respond(result);
++      ? await previewAccountDeletion(deps, user.id)
++      : await deleteAccount(deps, user.id);
++  return respond(deps, result);
+ }
+diff --git a/src/lib/account/delete-account.ts b/src/lib/account/delete-account.ts
+index c5bba9d..8d701a6 100644
+--- a/src/lib/account/delete-account.ts
++++ b/src/lib/account/delete-account.ts
+@@ -1,5 +1,6 @@
+ import 'server-only';
+ 
++
+ /**
+  * Fluxo servidor de exclusão de conta (decisão do Senhor Jun, 11/12/2026;
+  * depende da migration candidata 0003 revisada, ainda NÃO aplicada).
+@@ -52,6 +53,16 @@ export interface DeleteAccountDeps {
+   preview: (userId: string) => Promise<{ data: AccountDeletionPlan | null; error: RpcError | null }>;
+   prepare: (userId: string) => Promise<{ data: AccountDeletionPlan | null; error: RpcError | null }>;
+   deleteAuthUser: (userId: string) => Promise<{ error: RpcError | null }>;
++  /** RPC toq_cancel_account_deletion_preparation (candidata 0003). */
++  cancelPreparation?: (
++    userId: string,
++  ) => Promise<{ data: boolean | null; error: RpcError | null }>;
++  /**
++   * Nome de exibição dos sucessores, buscado somente no servidor.
++   * Devolve mapa user_id -> display_name; ausências viram identificação
++   * neutra no DTO, nunca UUID.
++   */
++  successorDisplayNames?: (userIds: string[]) => Promise<Map<string, string>>;
+   /** Injetável para testes; padrão é espera real com backoff curto. */
+   sleep?: (ms: number) => Promise<void>;
+ }
+@@ -127,7 +138,7 @@ export async function deleteAccount(
+       if (!retryable || attempt === MAX_PREPARE_ATTEMPTS) {
+         return { status: 'error', stage: 'prepare', retryable };
+       }
+-      await sleep(100 * attempt);
++      await sleep(100 * 2 ** (attempt - 1) + Math.floor(Math.random() * 100));
+     }
+   }
+   if (!plan) return { status: 'error', stage: 'prepare', retryable: true };
+@@ -141,3 +152,132 @@ export async function deleteAccount(
+   }
+   return { status: 'deleted', plan };
+ }
++
++/**
++ * DTO seguro devolvido ao navegador (Correção A de privacidade).
++ * Nunca contém successor_user_id, user_id, e-mail, telefone, token ou
++ * o plano bruto da RPC. O sucessor aparece só pelo nome de exibição
++ * (quando disponível) ou por identificação neutra.
++ */
++export interface SafeAccountDeletionDoorbell {
++  doorbell_id: string;
++  title: string;
++  action: AccountDeletionAction;
++  blocked: boolean;
++  successor_display_name: string | null;
++  message: string;
++}
++
++export interface SafeAccountDeletionPlan {
++  can_delete: boolean;
++  prepared: boolean;
++  doorbells: SafeAccountDeletionDoorbell[];
++}
++
++const NEUTRAL_SUCCESSOR = 'Outro membro da campainha';
++
++function safeMessage(action: AccountDeletionAction): string {
++  switch (action) {
++    case 'blocked':
++      return 'Sem membro elegível: exclua esta campainha ou adicione um membro antes de excluir a conta.';
++    case 'none':
++      return 'Nenhuma transferência necessária.';
++    default:
++      return 'A propriedade será transferida antes da exclusão da conta.';
++  }
++}
++
++export function toSafeAccountDeletionPlan(
++  plan: AccountDeletionPlan,
++  displayNames: Map<string, string> = new Map(),
++): SafeAccountDeletionPlan {
++  return {
++    can_delete: plan.can_delete,
++    prepared: plan.prepared ?? false,
++    doorbells: plan.doorbells.map((d) => ({
++      doorbell_id: d.doorbell_id,
++      title: d.title,
++      action: d.action,
++      blocked: d.action === 'blocked',
++      successor_display_name: d.successor_user_id
++        ? (displayNames.get(d.successor_user_id)?.trim() || NEUTRAL_SUCCESSOR)
++        : null,
++      message: safeMessage(d.action),
++    })),
++  };
++}
++
++/** Busca nomes de exibição no servidor; falha vira identificação neutra. */
++export async function resolveSuccessorDisplayNames(
++  deps: DeleteAccountDeps,
++  plan: AccountDeletionPlan,
++): Promise<Map<string, string>> {
++  const ids = [
++    ...new Set(
++      plan.doorbells
++        .map((d) => d.successor_user_id)
++        .filter((id): id is string => Boolean(id)),
++    ),
++  ];
++  if (!ids.length || !deps.successorDisplayNames) return new Map();
++  try {
++    return await deps.successorDisplayNames(ids);
++  } catch {
++    return new Map();
++  }
++}
++
++export type CancelPreparationResult =
++  | { status: 'cancelled'; message: string }
++  | { status: 'not_found'; message: string }
++  | { status: 'unavailable'; message: string }
++  | { status: 'error'; retryable: boolean; message: string };
++
++const CANCELLED_MESSAGE =
++  'Preparação de exclusão de conta cancelada. O cancelamento remove a marca ' +
++  'de preparação, mas não desfaz transferências de propriedade já confirmadas ' +
++  'e não exclui a conta.';
++const NOT_FOUND_MESSAGE =
++  'Não há preparação de exclusão de conta pendente para cancelar. ' +
++  'Nenhuma transferência foi desfeita e a conta não foi excluída.';
++
++/** RPC ausente (0003 não aplicada) deve falhar de forma segura. */
++function isMissingRpc(error: RpcError): boolean {
++  return (
++    error.code === 'PGRST202' ||
++    error.code === '42883' ||
++    /could not find the function|function .* does not exist/i.test(error.message ?? '')
++  );
++}
++
++export async function cancelAccountDeletionPreparation(
++  deps: DeleteAccountDeps,
++  userId: string,
++): Promise<CancelPreparationResult> {
++  if (!deps.cancelPreparation) {
++    return {
++      status: 'unavailable',
++      message: 'O cancelamento ainda não está disponível. Nada foi alterado.',
++    };
++  }
++  const { data, error } = await deps.cancelPreparation(userId);
++  if (error) {
++    if (isMissingRpc(error)) {
++      console.error('[account/cancel-preparation] rpc indisponível');
++      return {
++        status: 'unavailable',
++        message: 'O cancelamento ainda não está disponível. Nada foi alterado.',
++      };
++    }
++    console.error('[account/cancel-preparation] falha ao cancelar preparação');
++    return {
++      status: 'error',
++      retryable: error.code === '40P01' || error.code === '40001',
++      message: 'Não foi possível cancelar agora. Tente novamente.',
++    };
++  }
++  // Idempotente: repetir o cancelamento devolve not_found, sem efeito.
++  return data
++    ? { status: 'cancelled', message: CANCELLED_MESSAGE }
++    : { status: 'not_found', message: NOT_FOUND_MESSAGE };
++}
+diff --git a/src/lib/account/privacy-cancel.test.ts b/src/lib/account/privacy-cancel.test.ts
+new file mode 100644
+index 0000000..a355f87
+--- /dev/null
++++ b/src/lib/account/privacy-cancel.test.ts
+@@ -0,0 +1,132 @@
++import { describe, expect, it, vi } from 'vitest';
++
++vi.mock('server-only', () => ({}));
++import {
++  cancelAccountDeletionPreparation,
++  toSafeAccountDeletionPlan,
++  type AccountDeletionPlan,
++  type DeleteAccountDeps,
++} from './delete-account';
++
++const USER = 'aaaaaaaa-0000-0000-0000-000000000001';
++const SUCCESSOR = 'cccccccc-0000-0000-0000-000000000003';
++const DOORBELL = 'dddddddd-0000-0000-0000-000000000004';
++
++const plan: AccountDeletionPlan = {
++  user_id: USER,
++  can_delete: true,
++  prepared: true,
++  doorbells: [
++    {
++      doorbell_id: DOORBELL,
++      title: 'Casa',
++      action: 'promote_and_reassign',
++      successor_user_id: SUCCESSOR,
++    },
++    {
++      doorbell_id: 'eeeeeeee-0000-0000-0000-000000000005',
++      title: 'Sítio',
++      action: 'blocked',
++      successor_user_id: null,
++    },
++  ],
++};
++
++function assertNoPrivateData(json: string) {
++  expect(json).not.toContain(SUCCESSOR);
++  expect(json).not.toContain(USER);
++  expect(json).not.toContain('successor_user_id');
++  expect(json).not.toContain('user_id');
++  expect(json).not.toMatch(/@|telefone|phone|token|service_role|eyJ/i);
++}
++
++describe('DTO seguro da exclusão de conta (privacidade)', () => {
++  it('prévia/preparação: JSON completo sem UUID de sucessor nem dados privados', () => {
++    const safe = toSafeAccountDeletionPlan(plan, new Map([[SUCCESSOR, 'Maria']]));
++    const json = JSON.stringify({ ok: true, plan: safe });
++    assertNoPrivateData(json);
++    expect(safe.doorbells[0]?.successor_display_name).toBe('Maria');
++    expect(safe.doorbells[0]?.title).toBe('Casa');
++    expect(safe.doorbells[1]?.blocked).toBe(true);
++    expect(safe.doorbells[1]?.successor_display_name).toBeNull();
++  });
++
++  it('sem nome de exibição usa identificação neutra, nunca UUID', () => {
++    const safe = toSafeAccountDeletionPlan(plan);
++    expect(safe.doorbells[0]?.successor_display_name).toBe('Outro membro da campainha');
++    assertNoPrivateData(JSON.stringify(safe));
++  });
++
++  it('nome vazio/espaços também vira identificação neutra', () => {
++    const safe = toSafeAccountDeletionPlan(plan, new Map([[SUCCESSOR, '   ']]));
++    expect(safe.doorbells[0]?.successor_display_name).toBe('Outro membro da campainha');
++  });
++});
++
++function deps(overrides: Partial<DeleteAccountDeps> = {}): DeleteAccountDeps {
++  return {
++    preview: vi.fn(async () => ({ data: plan, error: null })),
++    prepare: vi.fn(async () => ({ data: plan, error: null })),
++    deleteAuthUser: vi.fn(async () => ({ error: null })),
++    cancelPreparation: vi.fn(async () => ({ data: true, error: null })),
++    ...overrides,
++  };
++}
++
++describe('cancelamento de preparação', () => {
++  it('cancela preparação existente e explica que não desfaz transferência', async () => {
++    const d = deps();
++    const result = await cancelAccountDeletionPreparation(d, USER);
++    expect(result.status).toBe('cancelled');
++    expect(result.message).toContain('não desfaz transferências');
++    expect(d.cancelPreparation).toHaveBeenCalledWith(USER);
++    assertNoPrivateData(JSON.stringify(result));
++  });
++
++  it('inexistente/repetido é idempotente (not_found, sem efeito)', async () => {
++    const d = deps({
++      cancelPreparation: vi.fn(async () => ({ data: false, error: null })),
++    });
++    const first = await cancelAccountDeletionPreparation(d, USER);
++    const second = await cancelAccountDeletionPreparation(d, USER);
++    expect(first.status).toBe('not_found');
++    expect(second.status).toBe('not_found');
++  });
++
++  it('RPC ausente (0003 não aplicada) falha de forma segura', async () => {
++    const d = deps({
++      cancelPreparation: vi.fn(async () => ({
++        data: null,
++        error: { code: 'PGRST202', message: 'Could not find the function public.toq_cancel...' },
++      })),
++    });
++    const result = await cancelAccountDeletionPreparation(d, USER);
++    expect(result.status).toBe('unavailable');
++    expect(JSON.stringify(result)).not.toContain('PGRST202');
++    expect(JSON.stringify(result)).not.toContain('toq_cancel');
++  });
++
++  it('falha de banco não vaza SQL nem detalhes internos', async () => {
++    const d = deps({
++      cancelPreparation: vi.fn(async () => ({
++        data: null,
++        error: { code: 'XX000', message: 'select * from private.secret_table' },
++      })),
++    });
++    const result = await cancelAccountDeletionPreparation(d, USER);
++    expect(result.status).toBe('error');
++    expect(JSON.stringify(result)).not.toContain('private');
++    expect(JSON.stringify(result)).not.toContain('select');
++  });
++
++  it('deadlock no cancelamento é sinalizado como repetível', async () => {
++    const d = deps({
++      cancelPreparation: vi.fn(async () => ({
++        data: null,
++        error: { code: '40P01', message: 'deadlock' },
++      })),
++    });
++    const result = await cancelAccountDeletionPreparation(d, USER);
++    expect(result).toMatchObject({ status: 'error', retryable: true });
++  });
++});
+diff --git a/src/lib/account/server-deps.ts b/src/lib/account/server-deps.ts
+new file mode 100644
+index 0000000..a52ab7f
+--- /dev/null
++++ b/src/lib/account/server-deps.ts
+@@ -0,0 +1,52 @@
++import 'server-only';
++
++import type { DeleteAccountDeps } from './delete-account';
++import { supabaseAdmin } from '../supabase/admin';
++
++/**
++ * Dependências servidor das rotas de exclusão/cancelamento de conta.
++ * service_role fica somente aqui; ao navegador vai apenas o DTO seguro.
++ * As RPCs dependem da candidata 0003 (não aplicada): sem ela, as
++ * chamadas falham e as rotas respondem erro seguro, sem excluir nada.
++ */
++export function accountDeletionDeps(): DeleteAccountDeps {
++  const admin = supabaseAdmin();
++  return {
++    preview: async (userId) => {
++      const { data, error } = await admin.rpc('toq_account_deletion_preview', {
++        p_user: userId,
++      });
++      return { data, error };
++    },
++    prepare: async (userId) => {
++      const { data, error } = await admin.rpc('toq_prepare_account_deletion', {
++        p_user: userId,
++      });
++      return { data, error };
++    },
++    cancelPreparation: async (userId) => {
++      const { data, error } = await admin.rpc(
++        'toq_cancel_account_deletion_preparation',
++        { p_user: userId },
++      );
++      return { data: typeof data === 'boolean' ? data : null, error };
++    },
++    deleteAuthUser: async (userId) => {
++      const { error } = await admin.auth.admin.deleteUser(userId);
++      return { error };
++    },
++    successorDisplayNames: async (userIds) => {
++      // Somente display_name sai do servidor; nenhum outro dado do perfil.
++      const { data, error } = await admin
++        .from('profiles')
++        .select('id, display_name')
++        .in('id', userIds);
++      const names = new Map<string, string>();
++      if (error || !data) return names;
++      for (const row of data as { id: string; display_name: string | null }[]) {
++        if (row.display_name?.trim()) names.set(row.id, row.display_name.trim());
++      }
++      return names;
++    },
++  };
++}
+diff --git a/src/lib/doorbells/delete.ts b/src/lib/doorbells/delete.ts
+index af80824..cf64280 100644
+--- a/src/lib/doorbells/delete.ts
++++ b/src/lib/doorbells/delete.ts
+@@ -22,9 +22,10 @@
+  * sob as políticas RLS/Storage existentes.
+  */
+ 
++import { withTransientRetry, type RetryOptions } from '../retry';
+ import { FACADE_BUCKET, isFacadePathFor } from './photo';
+ 
+-type StorageError = { message: string } | null;
++type StorageError = { message: string; code?: string } | null;
+ 
+ export interface DoorbellDeleteClient {
+   storage: {
+@@ -132,6 +133,7 @@ export type RemovePhotoOnlyResult =
+ export async function removePhotoOnly(
+   client: DoorbellDeleteClient,
+   params: { doorbellId: string; path: string; isOwner: boolean },
++  retry: RetryOptions = {},
+ ): Promise<RemovePhotoOnlyResult> {
+   if (!params.isOwner) {
+     return {
+@@ -142,17 +144,26 @@ export async function removePhotoOnly(
+   const removal = await removeFacadePhotoConfirmed(client, params);
+   if (removal.status === 'failed') return removal;
+ 
+-  const { error, count } = await client
+-    .from('doorbells')
+-    .update({ facade_photo_path: null }, { count: 'exact' })
+-    .eq('id', params.doorbellId);
++  // UPDATE idempotente (limpar vínculo já limpo é no-op); em deadlock a
++  // transação reverteu, repetir não duplica efeito.
++  const { result: unlink, exhaustedTransient } = await withTransientRetry(
++    () =>
++      client
++        .from('doorbells')
++        .update({ facade_photo_path: null }, { count: 'exact' })
++        .eq('id', params.doorbellId),
++    retry,
++  );
++  const { error, count } = unlink;
+   if (error || !count) {
+     logFailure('photo_unlink_failed', 'doorbell_update');
+     return {
+       status: 'failed',
+-      message:
+-        'A foto foi removida do armazenamento, mas o vínculo na campainha não foi ' +
+-        'limpo. Tente remover novamente para concluir.',
++      message: exhaustedTransient
++        ? 'A foto foi removida, mas houve conflito temporário ao limpar o vínculo ' +
++          'na campainha. Tente remover novamente em instantes para concluir.'
++        : 'A foto foi removida do armazenamento, mas o vínculo na campainha não foi ' +
++          'limpo. Tente remover novamente para concluir.',
+     };
+   }
+   return { status: 'removed' };
+@@ -169,6 +180,7 @@ export type DeleteDoorbellResult =
+ export async function deleteDoorbellWithPhoto(
+   client: DoorbellDeleteClient,
+   params: { doorbellId: string; photoPath: string | null; isOwner: boolean },
++  retry: RetryOptions = {},
+ ): Promise<DeleteDoorbellResult> {
+   const { doorbellId, photoPath, isOwner } = params;
+   if (!isOwner) {
+@@ -191,20 +203,33 @@ export async function deleteDoorbellWithPhoto(
+     photoRemoved = true;
+   }
+ 
+-  const { error, count } = await client
+-    .from('doorbells')
+-    .delete({ count: 'exact' })
+-    .eq('id', doorbellId);
++  // DELETE idempotente sob retry transitório: em 40P01/40001 a transação
++  // reverteu (campainha intacta). 0 linhas sem erro é negação de RLS ou
++  // já excluída por outra via — não repetimos nem afirmamos exclusão.
++  const { result: deletion, exhaustedTransient } = await withTransientRetry(
++    () =>
++      client
++        .from('doorbells')
++        .delete({ count: 'exact' })
++        .eq('id', doorbellId),
++    retry,
++  );
++  const { error, count } = deletion;
+   if (error || !count) {
+     logFailure('doorbell_delete_failed', 'doorbell_delete');
+     return {
+       status: 'failed',
+       photoRemoved,
+-      message: photoRemoved
+-        ? 'A foto da fachada foi removida, mas a campainha não foi excluída e ' +
+-          'continua ativa. Você pode tentar excluir novamente.'
+-        : 'Não foi possível excluir a campainha. Somente proprietários podem ' +
+-          'excluir a campainha.',
++      message: exhaustedTransient
++        ? 'Houve conflito temporário com outra operação e a campainha não foi ' +
++          'excluída' +
++          (photoRemoved ? ' (a foto da fachada já foi removida)' : '') +
++          '. Tente novamente em instantes.'
++        : photoRemoved
++          ? 'A foto da fachada foi removida, mas a campainha não foi excluída e ' +
++            'continua ativa. Você pode tentar excluir novamente.'
++          : 'Não foi possível excluir a campainha. Somente proprietários podem ' +
++            'excluir a campainha.',
+     };
+   }
+   return {
+diff --git a/src/lib/doorbells/members.ts b/src/lib/doorbells/members.ts
+index 7c505da..805a26e 100644
+--- a/src/lib/doorbells/members.ts
++++ b/src/lib/doorbells/members.ts
+@@ -9,6 +9,8 @@
+  *   migration nova, a limitação fica registrada.
+  */
+ 
++import { withTransientRetry, type RetryOptions } from '../retry';
++
+ export type MemberRole = 'owner' | 'member';
+ 
+ export interface DoorbellMember {
+@@ -69,7 +71,7 @@ export interface MemberDeleteClient {
+         eq(
+           column: string,
+           value: string,
+-        ): PromiseLike<{ error: { message: string } | null; count: number | null }>;
++        ): PromiseLike<{ error: { message: string; code?: string } | null; count: number | null }>;
+       };
+     };
+   };
+@@ -88,18 +90,33 @@ export type RemoveMemberResult =
+ export async function removeMember(
+   client: MemberDeleteClient,
+   params: { members: DoorbellMember[]; actorId: string; doorbellId: string; targetId: string },
++  retry: RetryOptions = {},
+ ): Promise<RemoveMemberResult> {
+   const decision = canRemoveMember(params);
+   if (!decision.allowed) return { status: 'blocked', message: decision.message };
+ 
+-  const { error, count } = await client
+-    .from('doorbell_members')
+-    .delete({ count: 'exact' })
+-    .eq('doorbell_id', params.doorbellId)
+-    .eq('user_id', params.targetId);
++  // DELETE idempotente sob retry transitório (40P01/40001 revertem a
++  // transação). 0 linhas sem erro não é repetido: é negação da RLS ou
++  // membership já removida, e o resultado é reportado como bloqueado.
++  const { result: deletion, exhaustedTransient } = await withTransientRetry(
++    () =>
++      client
++        .from('doorbell_members')
++        .delete({ count: 'exact' })
++        .eq('doorbell_id', params.doorbellId)
++        .eq('user_id', params.targetId),
++    retry,
++  );
++  const { error, count } = deletion;
+ 
+   if (error) {
+-    return { status: 'error', message: 'Não foi possível remover o membro. Tente novamente.' };
++    return {
++      status: 'error',
++      message: exhaustedTransient
++        ? 'Houve conflito temporário com outra operação e o membro não foi removido. ' +
++          'Tente novamente em instantes.'
++        : 'Não foi possível remover o membro. Tente novamente.',
++    };
+   }
+   if (!count) {
+     return {
+diff --git a/src/lib/doorbells/retry-operations.test.ts b/src/lib/doorbells/retry-operations.test.ts
+new file mode 100644
+index 0000000..6849f35
+--- /dev/null
++++ b/src/lib/doorbells/retry-operations.test.ts
+@@ -0,0 +1,138 @@
++import { describe, expect, it, vi } from 'vitest';
++import { deleteDoorbellWithPhoto, type DoorbellDeleteClient } from './delete';
++import {
++  removeMember,
++  type DoorbellMember,
++  type MemberDeleteClient,
++} from './members';
++
++const ID = '11111111-2222-3333-4444-555555555555';
++const retry = { sleep: vi.fn(async () => undefined), random: () => 0 };
++
++function doorbellClient(errors: (string | null)[]) {
++  const state = { present: true, deletes: 0 };
++  const client: DoorbellDeleteClient = {
++    storage: {
++      from: () => ({
++        remove: async () => ({ data: [], error: null }),
++        list: async () => ({ data: [], error: null }),
++      }),
++    },
++    from: () => ({
++      delete: () => ({
++        eq: async () => {
++          state.deletes += 1;
++          const code = errors[state.deletes - 1] ?? null;
++          if (code) return { error: { code, message: 'db' }, count: null };
++          if (!state.present) return { error: null, count: 0 };
++          state.present = false;
++          return { error: null, count: 1 };
++        },
++      }),
++      update: () => ({ eq: async () => ({ error: null, count: 1 }) }),
++    }),
++  };
++  return { client, state };
++}
++
++describe('retry na exclusão de campainha', () => {
++  it('deadlock seguido de sucesso, sem duplicar exclusão', async () => {
++    const { client, state } = doorbellClient(['40P01', null]);
++    const result = await deleteDoorbellWithPhoto(
++      client,
++      { doorbellId: ID, photoPath: null, isOwner: true },
++      retry,
++    );
++    expect(result.status).toBe('deleted');
++    expect(state.deletes).toBe(2);
++    expect(state.present).toBe(false);
++  });
++
++  it('esgotamento informa conflito temporário e mantém campainha', async () => {
++    const { client, state } = doorbellClient(['40P01', '40P01', '40P01']);
++    const result = await deleteDoorbellWithPhoto(
++      client,
++      { doorbellId: ID, photoPath: null, isOwner: true },
++      retry,
++    );
++    expect(result.status).toBe('failed');
++    expect(result.message).toContain('conflito temporário');
++    expect(state.present).toBe(true);
++  });
++
++  it('erro de autorização sem retry', async () => {
++    const { client, state } = doorbellClient(['42501', null]);
++    const result = await deleteDoorbellWithPhoto(
++      client,
++      { doorbellId: ID, photoPath: null, isOwner: true },
++      retry,
++    );
++    expect(result.status).toBe('failed');
++    expect(state.deletes).toBe(1);
++  });
++});
++
++const members: DoorbellMember[] = [
++  { doorbell_id: ID, user_id: 'owner-1', role: 'owner', created_at: '2026-01-01' },
++  { doorbell_id: ID, user_id: 'owner-2', role: 'owner', created_at: '2026-01-02' },
++  { doorbell_id: ID, user_id: 'member-1', role: 'member', created_at: '2026-01-03' },
++];
++
++function memberClient(errors: (string | null)[]) {
++  const state = { present: true, deletes: 0 };
++  const client: MemberDeleteClient = {
++    from: () => ({
++      delete: () => ({
++        eq: () => ({
++          eq: async () => {
++            state.deletes += 1;
++            const code = errors[state.deletes - 1] ?? null;
++            if (code) return { error: { code, message: 'db' }, count: null };
++            if (!state.present) return { error: null, count: 0 };
++            state.present = false;
++            return { error: null, count: 1 };
++          },
++        }),
++      }),
++    }),
++  };
++  return { client, state };
++}
++
++describe('retry na remoção de membro', () => {
++  it('serialization failure seguido de sucesso, sem duplicar', async () => {
++    const { client, state } = memberClient(['40001', null]);
++    const result = await removeMember(
++      client,
++      { members, actorId: 'owner-1', doorbellId: ID, targetId: 'member-1' },
++      retry,
++    );
++    expect(result.status).toBe('removed');
++    expect(state.deletes).toBe(2);
++    expect(state.present).toBe(false);
++  });
++
++  it('esgotamento informa conflito e mantém membro', async () => {
++    const { client, state } = memberClient(['40P01', '40P01', '40P01']);
++    const result = await removeMember(
++      client,
++      { members, actorId: 'owner-1', doorbellId: ID, targetId: 'member-1' },
++      retry,
++    );
++    expect(result.status).toBe('error');
++    if (result.status === 'error') expect(result.message).toContain('conflito temporário');
++    expect(state.present).toBe(true);
++  });
++
++  it('validação (último proprietário) sem nenhuma chamada ao banco', async () => {
++    const { client, state } = memberClient([null]);
++    const solo: DoorbellMember[] = [members[0] as DoorbellMember];
++    const result = await removeMember(
++      client,
++      { members: solo, actorId: 'owner-1', doorbellId: ID, targetId: 'owner-1' },
++      retry,
++    );
++    expect(result.status).toBe('blocked');
++    expect(state.deletes).toBe(0);
++  });
++});
+diff --git a/src/lib/retry.test.ts b/src/lib/retry.test.ts
+new file mode 100644
+index 0000000..11cc7b0
+--- /dev/null
++++ b/src/lib/retry.test.ts
+@@ -0,0 +1,98 @@
++import { describe, expect, it, vi } from 'vitest';
++import { isTransientDbError, withTransientRetry } from './retry';
++
++const noSleep = vi.fn(async () => undefined);
++const zeroRandom = () => 0;
++
++describe('withTransientRetry', () => {
++  it('sucesso na primeira tentativa, sem espera', async () => {
++    const op = vi.fn(async () => ({ error: null, count: 1 }));
++    const out = await withTransientRetry(op, { sleep: noSleep, random: zeroRandom });
++    expect(out.attempts).toBe(1);
++    expect(out.exhaustedTransient).toBe(false);
++    expect(op).toHaveBeenCalledTimes(1);
++  });
++
++  it('deadlock 40P01 seguido de sucesso', async () => {
++    let calls = 0;
++    const op = vi.fn(async () => {
++      calls += 1;
++      return calls < 3
++        ? { error: { code: '40P01', message: 'deadlock' }, count: null }
++        : { error: null, count: 1 };
++    });
++    const out = await withTransientRetry(op, { sleep: noSleep, random: zeroRandom });
++    expect(out.attempts).toBe(3);
++    expect(out.result.count).toBe(1);
++  });
++
++  it('serialization failure 40001 seguido de sucesso', async () => {
++    let calls = 0;
++    const op = vi.fn(async () => {
++      calls += 1;
++      return calls === 1
++        ? { error: { code: '40001', message: 'serialization' }, count: null }
++        : { error: null, count: 1 };
++    });
++    const out = await withTransientRetry(op, { sleep: noSleep, random: zeroRandom });
++    expect(out.attempts).toBe(2);
++    expect(out.result.error).toBeNull();
++  });
++
++  it('esgotamento: para no máximo e sinaliza transitório', async () => {
++    const op = vi.fn(async () => ({ error: { code: '40P01' }, count: null }));
++    const out = await withTransientRetry(op, {
++      maxAttempts: 3,
++      sleep: noSleep,
++      random: zeroRandom,
++    });
++    expect(out.attempts).toBe(3);
++    expect(op).toHaveBeenCalledTimes(3);
++    expect(out.exhaustedTransient).toBe(true);
++  });
++
++  it('teto rígido de tentativas mesmo se pedirem mais', async () => {
++    const op = vi.fn(async () => ({ error: { code: '40P01' }, count: null }));
++    const out = await withTransientRetry(op, {
++      maxAttempts: 99,
++      sleep: noSleep,
++      random: zeroRandom,
++    });
++    expect(out.attempts).toBe(5);
++  });
++
++  it('erro de autorização 42501 sem retry', async () => {
++    const op = vi.fn(async () => ({ error: { code: '42501' }, count: null }));
++    const out = await withTransientRetry(op, { sleep: noSleep, random: zeroRandom });
++    expect(out.attempts).toBe(1);
++    expect(out.exhaustedTransient).toBe(false);
++  });
++
++  it('erro de validação/regra 23514 sem retry', async () => {
++    const op = vi.fn(async () => ({ error: { code: '23514' }, count: null }));
++    const out = await withTransientRetry(op, { sleep: noSleep, random: zeroRandom });
++    expect(out.attempts).toBe(1);
++  });
++
++  it('backoff exponencial com jitter injetável', async () => {
++    const delays: number[] = [];
++    const op = vi.fn(async () => ({ error: { code: '40P01' }, count: null }));
++    await withTransientRetry(op, {
++      maxAttempts: 3,
++      baseDelayMs: 100,
++      sleep: async (ms) => {
++        delays.push(ms);
++      },
++      random: () => 0.5,
++    });
++    expect(delays).toEqual([150, 250]);
++  });
++
++  it('isTransientDbError só aceita 40P01/40001', () => {
++    expect(isTransientDbError({ code: '40P01' })).toBe(true);
++    expect(isTransientDbError({ code: '40001' })).toBe(true);
++    expect(isTransientDbError({ code: '42501' })).toBe(false);
++    expect(isTransientDbError(null)).toBe(false);
++    expect(isTransientDbError(undefined)).toBe(false);
++  });
++});
+diff --git a/src/lib/retry.ts b/src/lib/retry.ts
+new file mode 100644
+index 0000000..0fe854d
+--- /dev/null
++++ b/src/lib/retry.ts
+@@ -0,0 +1,69 @@
++/**
++ * Retry limitado apenas para erros transitórios de banco:
++ * - 40P01 deadlock_detected
++ * - 40001 serialization_failure
++ *
++ * Nesses dois casos a transação foi abortada e revertida integralmente
++ * pelo PostgreSQL, portanto repetir a MESMA operação idempotente não
++ * duplica efeito. Erros de autorização (42501), validação/regras de
++ * negócio (23514, 23505 etc.), negação de RLS (0 linhas, sem erro) e
++ * qualquer outro erro NUNCA são repetidos automaticamente.
++ */
++
++export interface DbErrorLike {
++  code?: string;
++  message?: string;
++}
++
++export function isTransientDbError(error: DbErrorLike | null | undefined): boolean {
++  return error?.code === '40P01' || error?.code === '40001';
++}
++
++export interface RetryOptions {
++  /** Total de tentativas, incluindo a primeira. Padrão 3, teto 5. */
++  maxAttempts?: number;
++  /** Atraso base do backoff exponencial, em ms. Padrão 100. */
++  baseDelayMs?: number;
++  /** Injetável para testes. */
++  sleep?: (ms: number) => Promise<void>;
++  /** Injetável para testes; deve devolver [0, 1). */
++  random?: () => number;
++}
++
++export interface RetryOutcome<T> {
++  result: T;
++  attempts: number;
++  /** true quando a última tentativa ainda falhou com erro transitório. */
++  exhaustedTransient: boolean;
++}
++
++const HARD_MAX_ATTEMPTS = 5;
++
++export async function withTransientRetry<T extends { error: DbErrorLike | null }>(
++  operation: (attempt: number) => PromiseLike<T>,
++  options: RetryOptions = {},
++): Promise<RetryOutcome<T>> {
++  const maxAttempts = Math.min(
++    Math.max(1, Math.floor(options.maxAttempts ?? 3)),
++    HARD_MAX_ATTEMPTS,
++  );
++  const baseDelayMs = options.baseDelayMs ?? 100;
++  const sleep =
++    options.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
++  const random = options.random ?? Math.random;
++
++  let result = await operation(1);
++  let attempt = 1;
++  while (attempt < maxAttempts && isTransientDbError(result.error)) {
++    // Backoff exponencial curto com jitter: base * 2^(n-1) + jitter até base.
++    const delay = baseDelayMs * 2 ** (attempt - 1) + Math.floor(random() * baseDelayMs);
++    await sleep(delay);
++    attempt += 1;
++    result = await operation(attempt);
++  }
++  return {
++    result,
++    attempts: attempt,
++    exhaustedTransient: isTransientDbError(result.error),
++  };
++}
