@@ -1,0 +1,56 @@
+servidor: PostgreSQL 17.12 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 7.5.0-3ubuntu1~18.04) 7.5.0, 64-bit
+[PASS] preview: sucessor determinístico (created_at, desempate user_id) — {'title': 'Casa', 'action': 'promote_and_reassign', 'doorbell_id': 'dddddddd-0000-0000-0000-000000000004', 'successor_user_id': '11111111-0000-0000-0000-000000000007'}
+[PASS] preview: somente leitura (nada promovido/reatribuído) — 
+[PASS] preview: membro sem profile é inelegível, escolhe o próximo — {'title': 'Casa', 'action': 'promote_and_reassign', 'doorbell_id': 'dddddddd-0000-0000-0000-000000000004', 'successor_user_id': 'cccccccc-0000-0000-0000-000000000003'}
+[PASS] preview: criador com co-proprietário -> só reatribuir owner_id — {'title': 'Casa', 'action': 'reassign_owner_id', 'doorbell_id': 'dddddddd-0000-0000-0000-000000000004', 'successor_user_id': 'bbbbbbbb-0000-0000-0000-000000000002'}
+[PASS] preview: co-proprietário não-criador -> nenhuma ação — 
+[PASS] prepare: criador único promove elegível e reatribui owner_id — owners=['aaaaaaaa-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000003'] owner_id=cccccccc-0000-0000-0000-000000000003
+[PASS] prepare: idempotente na repetição — 
+[PASS] conta do criador excluída após transferência: campainha preservada — ('ok', 1, []) owners=['cccccccc-0000-0000-0000-000000000003']
+[PASS] criador com co-proprietário: owner_id transferido, campainha não apaga — 
+[PASS] único proprietário não-criador: promove membro, owner_id histórico fica — 
+[PASS] membro comum exclui conta sem afetar campainha — 
+[PASS] criador sem membership: plano reatribui owner_id ao proprietário atual — 
+[PASS] criador sem membership exclui conta sem apagar campainha — 
+[PASS] sem elegível: preview bloqueia e lista a campainha — 
+[PASS] sem elegível: prepare levanta 23514 com DETAIL ids/títulos, sem alterar — ('erro', '23514', 'exclusao de conta bloqueada: campainha sem membro elegivel', '[{"title": "Casa", "action": "blocked", "doorbell_id": "dddddddd-0000-0000-0000-000000000004", "successor_user_id": null}]')
+[PASS] sem elegível: exclusão direta da conta é bloqueada e sofre rollback — ('erro', '23514', 'campainha nao pode ser excluida pela exclusao da conta', None)
+[PASS] bloqueio numa campainha aborta a preparação inteira (sem parcial) — ('erro', '23514', 'exclusao de conta bloqueada: campainha sem membro elegivel', '[{"title": "Loja", "action": "blocked", "doorbell_id": "dddddddd-0000-0000-0000-000000000014", "successor_user_id": null}]')
+[PASS] duas campainhas transferidas e preservadas na exclusão da conta — 
+[PASS] conta do criador único sem prepare: cascata bloqueada, nada apaga — ('erro', '23514', 'campainha nao pode ser excluida pela exclusao da conta', None)
+[PASS] conta do único proprietário não-criador sem prepare: bloqueada — ('erro', '23514', 'ultimo proprietario nao pode ser removido', None)
+[PASS] conta do criador com co-proprietário sem prepare: campainha NÃO apaga em cascata — ('erro', '23514', 'campainha nao pode ser excluida pela exclusao da conta', None)
+[PASS] sequencial RLS: último proprietário não sai (0 linhas) — ('ok', 0, [])
+[PASS] sequencial direto: DELETE do último proprietário levanta 23514 — ('erro', '23514', 'ultimo proprietario nao pode ser removido', None)
+[PASS] rebaixamento owner->member do último proprietário bloqueado — ('erro', '23514', 'ultimo proprietario nao pode ser rebaixado', None)
+[PASS] rebaixamento via authenticated: sem policy de UPDATE (0 linhas) — ('ok', 0, [])
+[PASS] rebaixamento com co-proprietário é permitido — ('ok', 1, [])
+[PASS] exclusão explícita da campainha pelo proprietário continua permitida — ('ok', 1, [])
+[PASS] owner_id: UPDATE por authenticated bloqueado — 
+[PASS] owner_id: service_role (mesmo com GUC ligado) continua bloqueado — ('erro', 'P0001')
+[PASS] owner_id: authenticated (mesmo com GUC ligado) continua bloqueado — ('erro', 'P0001')
+[PASS] prepare não executável por authenticated — ('erro', '42501', 'permission denied for function toq_prepare_account_deletion', None)
+[PASS] preview não executável por authenticated — ('erro', '42501', 'permission denied for function toq_account_deletion_preview', None)
+[PASS] prepare não executável por anon — ('erro', '42501', 'permission denied for function toq_prepare_account_deletion', None)
+[PASS] preview não executável por anon — ('erro', '42501', 'permission denied for function toq_account_deletion_preview', None)
+[PASS] prepare de conta sem campainhas: can_delete, sem ação — 
+[PASS] prepare de conta inexistente levanta P0002 — ('erro', 'P0002', 'conta nao encontrada', None)
+[PASS] quem preparou exclusão não é sucessor de outra conta — {'title': 'Casa', 'action': 'promote_and_reassign', 'doorbell_id': 'dddddddd-0000-0000-0000-000000000004', 'successor_user_id': 'cccccccc-0000-0000-0000-000000000003'}
+[PASS] cancelar preparação restaura elegibilidade como sucessor — {'title': 'Casa', 'action': 'reassign_owner_id', 'doorbell_id': 'dddddddd-0000-0000-0000-000000000004', 'successor_user_id': 'aaaaaaaa-0000-0000-0000-000000000001'}
+[PASS] cancelar preparação não executável por authenticated — 
+[PASS] rollback após prepare na mesma transação desfaz transferência — 
+[PASS] concorrente: dois proprietários saindo -> resta exatamente 1 (3/3) — ok=3/3
+[PASS] concorrente: dois prepare simultâneos sem órfã nem erro fatal — [{'user_id': 'aaaaaaaa-0000-0000-0000-000000000001', 'prepared': True, 'doorbells': [{'title': 'Casa', 'action': 'promote_and_reassign', 'doorbell_id': 'dddddddd-0000-0000-0000-000000000004', 'successor_user_id': 'cccccccc-0000-0000-0000-000000000003'}], 'can_delete': True}, {'user_id': 'bbbbbbbb-0000-0000-0000-000000000002', 'prepared': True, 'doorbells': [{'title': 'Casa', 'action': 'none', 'doorbell_id': 'dddddddd-0000-0000-0000-000000000004', 'successor_user_id': 'aaaaaaaa-0000-0000-0000-000000000001'}], 'can_delete': True}]
+[PASS] dois proprietários excluindo contas: sem ping-pong, sucessor final é o membro — r1=ok r2=ok owners=['cccccccc-0000-0000-0000-000000000003'] owner_id=cccccccc-0000-0000-0000-000000000003
+[PASS] concorrente: transferência x remoção do elegível mantém invariante (3/3) — [("('erro', '23514', 'exclusao de conta blo", "('ok', 1, [])", ['aaaaaaaa-0000-0000-0000-000000000001']), ("('erro', '23514', 'exclusao de conta blo", "('ok', 1, [])", ['aaaaaaaa-0000-0000-0000-000000000001']), ("('erro', '23514', 'exclusao de conta blo", "('ok', 1, [])", ['aaaaaaaa-0000-0000-0000-000000000001'])]
+[PASS] concorrente: transferência x exclusão da campainha sem órfã (3/3) — [("{'user_id': 'aaaaaaaa-0000-0000-0000-000", "('ok', 1, [])", False, []), ("{'user_id': 'aaaaaaaa-0000-0000-0000-000", "('ok', 1, [])", False, []), ("{'user_id': 'aaaaaaaa-0000-0000-0000-000", "('ok', 1, [])", False, [])]
+[PASS] concorrente: excluir campainha x sair mantém invariante (deadlock aborta sem parcial) — [('erro', 'ok', True), ('erro', 'ok', True), ('ok', 'erro', False)]
+[PASS] RLS: não-membro não lê a campainha — 
+[PASS] RLS: membro lê a campainha — 
+[PASS] F1: INSERT sem .select() + SELECT separado funciona — 
+[PASS] criador removido não lê a campainha apenas por owner_id — 
+[PASS] reaplicação da candidata sobre o mesmo estado sem erro — ('ok',)
+[PASS] integridade referencial final: nenhuma campainha sem proprietário — 
+[PASS] permissões: funções de trigger sem EXECUTE para papéis da API — 
+
+53/53 PASS

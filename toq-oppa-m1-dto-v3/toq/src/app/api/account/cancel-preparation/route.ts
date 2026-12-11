@@ -1,0 +1,59 @@
+import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { cancelAccountDeletionPreparation } from '@/lib/account/delete-account';
+import { accountDeletionDeps } from '@/lib/account/server-deps';
+import { supabaseServer } from '@/lib/supabase/server';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+/**
+ * Cancelamento da própria preparação pendente de exclusão de conta.
+ * Depende da RPC da candidata 0003 (ainda NÃO aplicada): sem ela, a
+ * resposta é erro seguro e nada é alterado.
+ *
+ * O usuário é identificado somente pela sessão autenticada; nenhum
+ * userId é aceito do corpo. service_role fica no servidor. Cancelar
+ * remove a marca de preparação, mas não desfaz transferências já
+ * confirmadas nem exclui a conta.
+ */
+const bodySchema = z.object({}).strict();
+
+export async function POST(req: Request) {
+  const supabase = await supabaseServer();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return NextResponse.json(
+      { error: { code: 'UNAUTHORIZED', message: 'Entre na sua conta para continuar.' } },
+      { status: 401 },
+    );
+  }
+
+  const raw = await req.json().catch(() => ({}));
+  if (!bodySchema.safeParse(raw ?? {}).success) {
+    return NextResponse.json(
+      { error: { code: 'INVALID_INPUT', message: 'Dados inválidos.' } },
+      { status: 400 },
+    );
+  }
+
+  const result = await cancelAccountDeletionPreparation(accountDeletionDeps(), user.id);
+  switch (result.status) {
+    case 'cancelled':
+      return NextResponse.json({ ok: true, cancelled: true, message: result.message });
+    case 'not_found':
+      return NextResponse.json({ ok: true, cancelled: false, message: result.message });
+    case 'unavailable':
+      return NextResponse.json(
+        { error: { code: 'UNAVAILABLE', message: result.message }, retryable: false },
+        { status: 503 },
+      );
+    case 'error':
+      return NextResponse.json(
+        { error: { code: 'INTERNAL', message: result.message }, retryable: result.retryable },
+        { status: 500 },
+      );
+  }
+}
