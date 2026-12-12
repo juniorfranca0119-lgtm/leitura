@@ -123,6 +123,7 @@ public class MainActivity extends Activity {
     private boolean sessaoMic = false;
     private boolean aguardandoComando = false;
     private boolean abrirSistemaAposFala = false;
+    private boolean comandoPendentePermissao = false;
     private boolean reinicioAgendado = false;
     private int errosSeguidos = 0;
     private int falhasPersistentes = 0;
@@ -745,8 +746,8 @@ public class MainActivity extends Activity {
 
     // -------------------------------------------------------------------- voz
     private void toqueMicrofone() {
-        // Modo principal (0.3.6): tocar para falar abre o reconhecimento
-        // de voz do sistema, uma sessao por vez, sem loop de microfone.
+        // Toque para falar: uma sessão interna por toque, sem janela externa
+        // e sem reinício automático após silêncio/erro.
         logEvento("toque no microfone");
         restaurarApitos();
         if (falando) pararFala();
@@ -759,7 +760,7 @@ public class MainActivity extends Activity {
         ouvindo = false;
         pararEscuta();
         destruirReconhecedor();
-        abrirVozDoSistema();
+        ouvirComandoInterno();
         atualizarDiagnostico();
     }
 
@@ -867,6 +868,145 @@ public class MainActivity extends Activity {
         }
     }
 
+    /**
+     * Captura um único comando com SpeechRecognizer dentro do app.
+     * Não abre a Activity externa do Google e não reinicia automaticamente:
+     * um toque = uma sessão, um resultado (ou uma mensagem clara de erro).
+     */
+    private void ouvirComandoInterno() {
+        cancelarReinicio();
+        pararVosk();
+        restaurarApitos();
+        usarVozSistema = false;
+
+        if (!temPermissaoMic()) {
+            comandoPendentePermissao = true;
+            bolha.setText("Preciso do microfone para te ouvir. Libera pra mim?");
+            mostrarOuvido("Aguardando permissão do microfone…");
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+            return;
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            ultimoErroVoz = "reconhecimento interno indisponível neste aparelho";
+            aguardandoComando = false;
+            sessaoMic = false;
+            ouvindo = false;
+            bolha.setText("Não encontrei um serviço de reconhecimento de voz neste aparelho. Você pode escrever ou usar “Voz do celular”.");
+            mostrarOuvido("Reconhecimento interno indisponível.");
+            definirEstado(Estado.ERROR);
+            atualizarDiagnostico();
+            return;
+        }
+
+        try {
+            destruirReconhecedor();
+            reconhecedor = SpeechRecognizer.createSpeechRecognizer(this);
+            final int geracao = ++geracaoEscuta;
+            final boolean[] encerrada = {false};
+            reconhecedor.setRecognitionListener(new RecognitionListener() {
+                @Override public void onReadyForSpeech(Bundle params) {
+                    if (geracao != geracaoEscuta || encerrada[0]) return;
+                    ouvindo = true;
+                    definirEstado(Estado.LISTENING);
+                    mostrarOuvido("Pode falar, estou ouvindo…");
+                }
+                @Override public void onBeginningOfSpeech() {
+                    if (geracao == geracaoEscuta && !encerrada[0]) mostrarOuvido("Ouvindo você…");
+                }
+                @Override public void onRmsChanged(float rms) { }
+                @Override public void onBufferReceived(byte[] buffer) { }
+                @Override public void onEndOfSpeech() {
+                    if (geracao == geracaoEscuta && !encerrada[0]) mostrarOuvido("Entendi sua fala. Estou processando…");
+                }
+                @Override public void onError(int erro) {
+                    if (geracao != geracaoEscuta || encerrada[0]) return;
+                    encerrada[0] = true;
+                    ouvindo = false;
+                    sessaoMic = false;
+                    aguardandoComando = false;
+                    ultimoErroVoz = "código " + erro + " — " + significadoErro(erro);
+                    logEvento("erro na sessão de comando: " + ultimoErroVoz);
+                    destruirReconhecedor();
+                    if (erro == SpeechRecognizer.ERROR_NO_MATCH
+                            || erro == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                        mostrarOuvido("Não consegui entender. Toque no microfone e tente novamente.");
+                        definirEstado(Estado.IDLE);
+                    } else {
+                        mostrarOuvido("A captura de voz falhou. Toque no microfone para tentar novamente.");
+                        definirEstado(Estado.ERROR);
+                    }
+                    atualizarDiagnostico();
+                }
+                @Override public void onResults(Bundle resultados) {
+                    if (geracao != geracaoEscuta || encerrada[0]) return;
+                    encerrada[0] = true;
+                    ouvindo = false;
+                    sessaoMic = false;
+                    ArrayList<String> textos = resultados == null ? null
+                            : resultados.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (textos == null || textos.isEmpty() || textos.get(0) == null
+                            || textos.get(0).trim().isEmpty()) {
+                        aguardandoComando = false;
+                        ultimoErroVoz = "sessão encerrada sem transcrição";
+                        mostrarOuvido("Não consegui entender. Toque no microfone e tente novamente.");
+                        definirEstado(Estado.IDLE);
+                        destruirReconhecedor();
+                        atualizarDiagnostico();
+                        return;
+                    }
+                    String escolhido = textos.get(0).trim();
+                    ultimoOuvido = escolhido;
+                    logEvento("comando reconhecido internamente: " + escolhido);
+                    mostrarOuvido("Ouvi: “" + escolhido + "”");
+                    destruirReconhecedor();
+                    // aguardandoComando permanece true até tratarFala consumir
+                    // este resultado, garantindo que comandos diretos funcionem.
+                    tratarFala(escolhido, false);
+                    atualizarDiagnostico();
+                }
+                @Override public void onPartialResults(Bundle parcial) {
+                    if (geracao != geracaoEscuta || encerrada[0]) return;
+                    ArrayList<String> textos = parcial == null ? null
+                            : parcial.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (textos == null || textos.isEmpty()) return;
+                    String trecho = textos.get(0);
+                    if (trecho != null && !trecho.trim().isEmpty()) {
+                        ultimoOuvido = trecho.trim();
+                        mostrarOuvido("Ouvindo: “" + ultimoOuvido + "”");
+                    }
+                }
+                @Override public void onEvent(int eventType, Bundle params) { }
+            });
+
+            Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR");
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "pt-BR");
+            intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+            intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
+            intent.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
+
+            aguardandoComando = true;
+            sessaoMic = true;
+            ouvindo = true;
+            definirEstado(Estado.LISTENING);
+            limparBalaoSemMicrofone();
+            mostrarOuvido("Pode falar, estou ouvindo…");
+            reconhecedor.startListening(intent);
+            logEvento("sessão interna de comando iniciada");
+        } catch (Throwable t) {
+            ouvindo = false;
+            sessaoMic = false;
+            aguardandoComando = false;
+            destruirReconhecedor();
+            ultimoErroVoz = "não foi possível iniciar o reconhecimento interno";
+            mostrarOuvido("Não consegui iniciar o microfone. Toque novamente para tentar.");
+            definirEstado(Estado.ERROR);
+            logEvento("falha ao iniciar sessão interna: " + t.getClass().getSimpleName());
+            atualizarDiagnostico();
+        }
+    }
+
     private void abrirVozDoSistema() {
         pararVosk();
         restaurarApitos();
@@ -955,8 +1095,8 @@ public class MainActivity extends Activity {
 
     private boolean escutaDesejada() {
         // Somente a escuta automatica opcional (desligada por padrao)
-        // pode reiniciar o reconhecedor interno. Toque para falar usa a
-        // voz do sistema e nunca entra neste loop.
+        // pode reiniciar o reconhecedor de ativacao. O toque para falar
+        // usa uma sessao interna unica e nunca entra neste loop.
         return emPrimeiroPlano && escutaLudo != null && escutaLudo.isChecked();
     }
 
@@ -1654,10 +1794,9 @@ public class MainActivity extends Activity {
         if (abrirSistemaAposFala) {
             abrirSistemaAposFala = false;
             if (emPrimeiroPlano) {
-                // Chamou "Ludo": ja abre a voz do sistema para o comando,
-                // o mesmo fluxo confiavel do toque no microfone.
+                // Chamou "Ludo": abre uma sessão interna para o comando.
                 mostrarOuvido("Pode falar seu comando…");
-                abrirVozDoSistema();
+                ouvirComandoInterno();
                 return;
             }
         }
@@ -1672,9 +1811,16 @@ public class MainActivity extends Activity {
             if (resultados.length > 0 && resultados[0] == PackageManager.PERMISSION_GRANTED) {
                 limparBalaoSemMicrofone();
                 atualizarDiagnostico();
-                if (escutaLudo != null && escutaLudo.isChecked()) agendarReinicio(600);
-                else abrirVozDoSistema();
+                if (comandoPendentePermissao) {
+                    comandoPendentePermissao = false;
+                    ouvirComandoInterno();
+                } else if (escutaLudo != null && escutaLudo.isChecked()) {
+                    agendarReinicio(600);
+                } else {
+                    abrirVozDoSistema();
+                }
             } else {
+                comandoPendentePermissao = false;
                 if (escutaLudo != null && escutaLudo.isChecked()) escutaLudo.setChecked(false);
                 ultimoErroVoz = "permissão do microfone negada";
                 atualizarDiagnostico();
