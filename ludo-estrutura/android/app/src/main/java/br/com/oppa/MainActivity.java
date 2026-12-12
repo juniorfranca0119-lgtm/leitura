@@ -46,6 +46,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
@@ -109,6 +110,7 @@ public class MainActivity extends Activity {
     private ArrayList<LinearLayout> navItens;
     private LinearLayout painelConfig;
     private EditText campoBackend;
+    private EditText campoGemini;
     private EditText campoNome;
     private EditText campoTexto;
 
@@ -137,6 +139,8 @@ public class MainActivity extends Activity {
     private Runnable reinicioPendente;
     private Runnable destraveFala;
     private int conversaId = -1;
+    private String estadoCerebro = "não testado";
+    private final ArrayList<String[]> historicoCerebro = new ArrayList<>();
     private long ultimaAtivacaoMs = 0;
     private long modoConversaAteMs = 0;
     private String parcialPendente = "";
@@ -156,7 +160,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         prefs = getSharedPreferences("ludo", MODE_PRIVATE);
-        logEvento("app abriu (0.4.0); reconhecedor disponivel="
+        logEvento("app abriu (0.5.0); reconhecedor disponivel="
                 + SpeechRecognizer.isRecognitionAvailable(this)
                 + "; microfone=" + (temPermissaoMic() ? "liberado" : "bloqueado"));
         conversaId = prefs.getInt("conversation_id", -1);
@@ -608,13 +612,18 @@ public class MainActivity extends Activity {
         p.setLayoutParams(lp);
 
         p.addView(texto("Perfil e conexão", 17, COR_NEON, true));
-        TextView instrucoes = texto("Para conectar meu cérebro (IA): 1) no computador, na mesma rede Wi-Fi, rode iniciar-backend.bat (Windows) ou ./iniciar-backend.sh; 2) cole aqui o endereço, ex.: http://192.168.0.10:8000; 3) toque em Testar conexão e depois em Salvar. Sem backend eu respondo comandos básicos por voz mesmo assim.", 13, COR_SUAVE, false);
+        TextView instrucoes = texto("Meu cérebro Gemini funciona direto neste aparelho, sem computador ligado: cole sua chave do Gemini abaixo, toque em Salvar e depois em Testar cérebro. A chave fica só neste celular. Sem chave, respondo comandos básicos offline mesmo assim.", 13, COR_SUAVE, false);
         instrucoes.setLineSpacing(0, 1.15f);
         p.addView(instrucoes);
         p.addView(texto("Como quer ser chamado?", 14, COR_SUAVE, false));
         campoNome = campo(prefs.getString("nome_preferido", ""), "Ex.: Senhor Jun");
         p.addView(campoNome);
-        p.addView(texto("Endereço do backend (computador na mesma rede)", 14, COR_SUAVE, false));
+        p.addView(texto("Chave do Gemini (fica só neste aparelho)", 14, COR_SUAVE, false));
+        campoGemini = campo(chaveGemini(), "Cole aqui a chave do Gemini");
+        campoGemini.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        campoGemini.setSingleLine(true);
+        p.addView(campoGemini);
+        p.addView(texto("Endereço do backend (opcional, computador na mesma rede)", 14, COR_SUAVE, false));
         campoBackend = campo(prefs.getString("backend_url", ""), "http://192.168.0.10:8000");
         campoBackend.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         p.addView(campoBackend);
@@ -624,18 +633,28 @@ public class MainActivity extends Activity {
         salvar.setOnClickListener(v -> {
             prefs.edit()
                     .putString("nome_preferido", campoNome.getText().toString().trim())
+                    .putString("gemini_api_key", campoGemini.getText().toString().trim())
                     .putString("backend_url", campoBackend.getText().toString().trim())
                     .apply();
+            estadoCerebro = chaveGemini().isEmpty() ? "sem chave" : "chave salva, não testado";
             String nome = nomePreferido();
             bolha.setText(nome.isEmpty() ? "Pronto! Configurações salvas."
                     : "Pronto, " + nome + "! Configurações salvas.");
             definirEstado(Estado.SUCCESS);
         });
-        Button testar = botao("Testar conexão com o backend", 14);
-        testar.setOnClickListener(v -> testarBackend());
-        botoes.addView(salvar);
-        botoes.addView(testar);
+        Button testarCerebro = botao("Testar cérebro", 14);
+        testarCerebro.setOnClickListener(v -> testarCerebro());
+        botoes.addView(salvar, new LinearLayout.LayoutParams(0, dp(52), 1f));
+        LinearLayout.LayoutParams tcLp = new LinearLayout.LayoutParams(0, dp(52), 1f);
+        tcLp.leftMargin = dp(8);
+        botoes.addView(testarCerebro, tcLp);
         p.addView(botoes);
+        Button testar = botao("Testar conexão com o backend (opcional)", 13);
+        testar.setOnClickListener(v -> testarBackend());
+        LinearLayout.LayoutParams tbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        tbLp.topMargin = dp(8);
+        p.addView(testar, tbLp);
         p.addView(texto("Diagnóstico para enviar no chat", 15, COR_NEON, true));
         diagCopiavel = texto("", 12, COR_SUAVE, false);
         diagCopiavel.setTextIsSelectable(true);
@@ -792,7 +811,7 @@ public class MainActivity extends Activity {
 
     private String textoDiagnostico() {
         StringBuilder sb = new StringBuilder();
-        sb.append("Diagnóstico Ludo 0.4.0\n");
+        sb.append("Diagnóstico Ludo 0.5.0\n");
         sb.append("Ativação offline (Vosk pt): ").append(estadoWake).append("\n");
         sb.append("Microfone: ").append(temPermissaoMic() ? "liberado" : "BLOQUEADO").append("\n");
         sb.append("Reconhecedor de voz no aparelho: ")
@@ -802,6 +821,8 @@ public class MainActivity extends Activity {
         sb.append("Último erro: ").append(ultimoErroVoz).append("\n");
         sb.append("Voz (TTS): ").append(estadoTts).append("\n");
         sb.append("Volume de mídia: ").append(volumeMidia()).append("\n");
+        sb.append("Cérebro Gemini: ").append(chaveGemini().isEmpty() ? "sem chave" : "chave salva neste aparelho")
+          .append(" · modelo gemini-3.5-flash-lite · ").append(estadoCerebro).append("\n");
         sb.append("Backend: ").append(backendUrl().isEmpty() ? "(não configurado)" : backendUrl()).append("\n");
         sb.append("Eventos:\n");
         for (String e : eventos) sb.append(e).append("\n");
@@ -936,6 +957,7 @@ public class MainActivity extends Activity {
                         definirEstado(Estado.ERROR);
                     }
                     atualizarDiagnostico();
+                    agendarReinicio(600); // retoma Vosk se ativacao ligada
                 }
                 @Override public void onResults(Bundle resultados) {
                     if (geracao != geracaoEscuta || encerrada[0]) return;
@@ -952,6 +974,7 @@ public class MainActivity extends Activity {
                         definirEstado(Estado.IDLE);
                         destruirReconhecedor();
                         atualizarDiagnostico();
+                        agendarReinicio(600);
                         return;
                     }
                     String escolhido = textos.get(0).trim();
@@ -1933,10 +1956,43 @@ public class MainActivity extends Activity {
         definirEstado(Estado.THINKING);
         bolha.setText("Hmm... deixa eu pensar...");
 
+        // Cérebro principal: Gemini direto no aparelho (sem computador ligado).
+        if (!chaveGemini().isEmpty()) {
+            final String pergunta = mensagem;
+            new Thread(() -> {
+                String resposta = null;
+                String erro = null;
+                try {
+                    resposta = perguntarGemini(pergunta, true);
+                    if (resposta == null || resposta.trim().isEmpty()) erro = "resposta vazia";
+                } catch (Exception e) {
+                    erro = e.getMessage();
+                }
+                final String respFinal = resposta;
+                final String erroFinal = erro;
+                ui.post(() -> {
+                    if (respFinal != null && !respFinal.trim().isEmpty()) {
+                        estadoCerebro = "online";
+                        registrarConversa("\nLudo: " + respFinal.trim());
+                        definirEstado(Estado.EXECUTING);
+                        responderFalando(respFinal.trim());
+                    } else {
+                        estadoCerebro = "erro: " + erroFinal;
+                        logEvento("cerebro gemini erro: " + erroFinal);
+                        mostrarOuvido("Cérebro: " + erroFinal);
+                        responderLocal(pergunta, null,
+                                "Não consegui usar meu cérebro agora: " + erroFinal
+                                        + ". Confira a chave e a internet no Perfil.");
+                    }
+                    atualizarDiagnostico();
+                });
+            }).start();
+            return;
+        }
         String base = backendUrl();
         if (base.isEmpty()) {
             responderLocal(mensagem, nomeDetectado,
-                    "Ainda não estou conectado ao meu cérebro. Conecte no Perfil, ou peça horas, dia ou ajuda.");
+                    "Ainda estou sem meu cérebro: cole sua chave do Gemini no Perfil, em Chave do Gemini, toque em Salvar e eu passo a responder qualquer pergunta. Horas, dia e ajuda eu já faço offline.");
             return;
         }
         final String mensagemFinal = mensagem;
@@ -2022,6 +2078,134 @@ public class MainActivity extends Activity {
             while ((linha = r.readLine()) != null) sb.append(linha);
         }
         return sb.toString();
+    }
+
+
+    // ------------------------------------------------- cérebro Gemini direto
+    private String chaveGemini() {
+        String k = prefs.getString("gemini_api_key", "");
+        return k == null ? "" : k.trim();
+    }
+
+    private String personalidadeLudo() {
+        String nome = nomePreferido();
+        return "Você é o Ludo, assistente pessoal desenvolvido pela OPPA, falando em português brasileiro. "
+                + "Seja direto, prático e construtor: tire ideias do papel, pense por primeiros princípios, "
+                + "resolva sem burocracia e sem enrolação. Respostas curtas e claras, boas para ouvir em voz alta "
+                + "(sem markdown, sem listas longas, sem emojis em excesso). "
+                + (nome.isEmpty() ? "Trate a pessoa com respeito. "
+                        : "Chame a pessoa de " + nome + ". ")
+                + "Nunca peça senhas, chaves ou dados sensíveis. Ações sensíveis só com autorização da pessoa. "
+                + "Se não souber, diga que não sabe e sugira o próximo passo.";
+    }
+
+    /** Chama o Gemini direto do aparelho. A chave vai só no header, nunca em log. */
+    private String perguntarGemini(String pergunta, boolean usarHistorico) throws Exception {
+        String chave = chaveGemini();
+        if (chave.isEmpty()) throw new Exception("sem chave do Gemini no Perfil");
+        JSONObject corpo = new JSONObject();
+        JSONObject sistema = new JSONObject();
+        sistema.put("parts", new JSONArray().put(new JSONObject().put("text", personalidadeLudo())));
+        corpo.put("systemInstruction", sistema);
+        JSONArray contents = new JSONArray();
+        if (usarHistorico) {
+            synchronized (historicoCerebro) {
+                for (String[] turno : historicoCerebro) {
+                    contents.put(new JSONObject().put("role", turno[0])
+                            .put("parts", new JSONArray().put(new JSONObject().put("text", turno[1]))));
+                }
+            }
+        }
+        contents.put(new JSONObject().put("role", "user")
+                .put("parts", new JSONArray().put(new JSONObject().put("text", pergunta))));
+        corpo.put("contents", contents);
+        corpo.put("generationConfig", new JSONObject()
+                .put("temperature", 0.7).put("maxOutputTokens", 512));
+
+        HttpURLConnection conn = (HttpURLConnection) new URL(
+                "https://generativelanguage.googleapis.com/v1beta/models/"
+                        + "gemini-3.5-flash-lite:generateContent").openConnection();
+        conn.setConnectTimeout(10000);
+        conn.setReadTimeout(60000);
+        conn.setRequestMethod("POST");
+        conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+        conn.setRequestProperty("x-goog-api-key", chave);
+        conn.setDoOutput(true);
+        try (OutputStream out = conn.getOutputStream()) {
+            out.write(corpo.toString().getBytes(StandardCharsets.UTF_8));
+        }
+        int codigo = conn.getResponseCode();
+        if (codigo < 200 || codigo >= 300) {
+            // Não ler nem registrar o corpo do erro: mensagem simples por código.
+            try { lerTudo(conn.getErrorStream()); } catch (Exception ignored) { }
+            if (codigo == 400) throw new Exception("pedido recusado (confira a chave no Perfil)");
+            if (codigo == 401 || codigo == 403) throw new Exception("chave sem permissão para o Gemini");
+            if (codigo == 404) throw new Exception("modelo indisponível para esta chave");
+            if (codigo == 429) throw new Exception("limite de uso atingido, tente daqui a pouco");
+            throw new Exception("Gemini respondeu HTTP " + codigo);
+        }
+        JSONObject json = new JSONObject(lerTudo(conn.getInputStream()));
+        JSONArray candidatos = json.optJSONArray("candidates");
+        StringBuilder texto = new StringBuilder();
+        if (candidatos != null && candidatos.length() > 0) {
+            JSONObject conteudo = candidatos.optJSONObject(0) == null ? null
+                    : candidatos.optJSONObject(0).optJSONObject("content");
+            JSONArray partes = conteudo == null ? null : conteudo.optJSONArray("parts");
+            if (partes != null) {
+                for (int i = 0; i < partes.length(); i++) {
+                    JSONObject parte = partes.optJSONObject(i);
+                    if (parte != null) texto.append(parte.optString("text", ""));
+                }
+            }
+        }
+        String resposta = texto.toString().replace("**", "").replace("`", "").trim();
+        if (usarHistorico && !resposta.isEmpty()) {
+            synchronized (historicoCerebro) {
+                historicoCerebro.add(new String[]{"user", pergunta});
+                historicoCerebro.add(new String[]{"model", resposta});
+                while (historicoCerebro.size() > 12) historicoCerebro.remove(0);
+            }
+        }
+        return resposta;
+    }
+
+    private void testarCerebro() {
+        // Salva o que estiver no campo antes de testar, sem registrar a chave.
+        if (campoGemini != null) {
+            prefs.edit().putString("gemini_api_key",
+                    campoGemini.getText().toString().trim()).apply();
+        }
+        if (chaveGemini().isEmpty()) {
+            estadoCerebro = "sem chave";
+            bolha.setText("Cole sua chave do Gemini aqui no Perfil, toque em Salvar e depois em Testar cérebro.");
+            definirEstado(Estado.CURIOUS);
+            atualizarDiagnostico();
+            return;
+        }
+        bolha.setText("Testando meu cérebro...");
+        definirEstado(Estado.THINKING);
+        new Thread(() -> {
+            String resultado;
+            boolean ok = false;
+            try {
+                String r = perguntarGemini("Responda só com: Cérebro online.", false);
+                ok = r != null && !r.trim().isEmpty();
+                resultado = ok ? "Cérebro online! Já pode me perguntar qualquer coisa por voz ou texto."
+                        : "O cérebro respondeu vazio. Tente de novo.";
+            } catch (Exception e) {
+                resultado = "Não conectei no cérebro: " + mensagemErroRede(e)
+                        + ". Confira a chave e a internet.";
+            }
+            final String rFinal = resultado;
+            final boolean sucesso = ok;
+            ui.post(() -> {
+                estadoCerebro = sucesso ? "online (testado)" : "erro no teste";
+                logEvento("teste cerebro: " + (sucesso ? "online" : "erro"));
+                bolha.setText(rFinal);
+                definirEstado(sucesso ? Estado.SUCCESS : Estado.ERROR);
+                atualizarDiagnostico();
+            });
+        }).start();
     }
 
     private void testarBackend() {
