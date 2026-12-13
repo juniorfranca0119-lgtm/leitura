@@ -1,0 +1,5 @@
+Only in toq-oppa-m1-aprovada-ressalvas: DIFF-pacote-m1-aprovada-ressalvas.txt
+Only in toq-oppa-m1-aprovada-ressalvas: ETAPA-D2-RELATORIO-2026-12-13.md
+Only in toq-oppa-m1-aprovada-ressalvas: ETAPA-E-DECISAO-M1-2026-12-13.md
+Only in toq-oppa-m1-aprovada-ressalvas: RELATORIO-PACOTE-M1-APROVADA-RESSALVAS-2026-12-13.md
+Only in toq-oppa-m1-aprovada-ressalvas/supabase/migrations: 0004_table_grants.sql

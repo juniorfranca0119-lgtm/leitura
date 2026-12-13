@@ -1,0 +1,4 @@
+Only in toq-oppa-a1-rpc-ring: DIFF-a1-rpc-ring.txt
+Only in toq-oppa-a1-rpc-ring: RELATORIO-A1-RPC-RING-2026-12-13.md
+Files toq-oppa-turnstile-publico/src/app/api/bell/ring/route.ts and toq-oppa-a1-rpc-ring/src/app/api/bell/ring/route.ts differ
+Only in toq-oppa-a1-rpc-ring/supabase/migrations: 0005_ring_doorbell_rpc.sql

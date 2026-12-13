@@ -1,0 +1,6 @@
+Only in toq-oppa-pagina-publica: DIFF-pagina-publica.txt
+Only in toq-oppa-pagina-publica: RELATORIO-PAGINA-PUBLICA-2026-12-13.md
+Files toq-oppa-m1-aprovada-ressalvas/SHA256SUMS.txt and toq-oppa-pagina-publica/SHA256SUMS.txt differ
+Only in toq-oppa-pagina-publica/src/app: c
+Only in toq-oppa-pagina-publica/src/lib: public-doorbell.test.ts
+Only in toq-oppa-pagina-publica/src/lib: public-doorbell.ts

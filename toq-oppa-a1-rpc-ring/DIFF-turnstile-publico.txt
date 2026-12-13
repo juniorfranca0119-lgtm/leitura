@@ -1,0 +1,4 @@
+Only in toq-oppa-turnstile-publico: DIFF-turnstile-publico.txt
+Only in toq-oppa-turnstile-publico: RELATORIO-TURNSTILE-PUBLICO-2026-12-13.md
+Files toq-oppa-pagina-publica/src/app/c/[code]/RingButton.tsx and toq-oppa-turnstile-publico/src/app/c/[code]/RingButton.tsx differ
+Only in toq-oppa-turnstile-publico/src/app/c/[code]: TurnstileWidget.tsx
