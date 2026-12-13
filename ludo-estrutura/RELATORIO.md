@@ -743,3 +743,32 @@ sem AndroidX, Vosk incluído. Não testado em aparelho neste ambiente —
 roteiro: instalar por cima, dizer "manda um e-mail" (ele pergunta
 destinatário, assunto e mensagem um por vez) e "mande um e-mail para
 [seu e-mail] assunto Teste mensagem Olá".
+
+## 0.8.0 — Ludo 3D interativo (GLB com 12 animações)
+Senhor Jun enviou o modelo 3D do Ludo (GLB 6.219.152 bytes, 1 mesh, skin,
+12 animações: Idle, Wave, Talk, Listen, Think, Nod, ShakeHead, Happy,
+Surprised, Bow, Walk, Jump) — "pronto para ele interagir com as pessoas".
+Rota escolhida: WebView local OFFLINE com model-viewer 3.5.0 embutido
+(Google, BSD-3-Clause, 935.194 bytes, SHA-256 8923739c…fbe1) + GLB em
+assets/ludo3d/, copiado ao armazenamento interno na 1ª abertura. Filament
+gltfio foi descartado nesta camada: várias AARs + libs nativas no build
+manual arriscariam a abertura (baseline estável primeiro). O 3D fica sobre
+o palco/pedestal neon; a imagem 2D é o fallback automático — qualquer
+falha (cópia, erro do modelo, 15s sem carregar) mantém o 2D e registra no
+diagnóstico ("👽 Ludo 3D: ..."), nunca trava a abertura. Animações por
+estado real: Idle aguardando, Listen ouvindo, Think pensando/executando,
+Talk falando, Happy feliz/sucesso, Surprised curioso, ShakeHead erro;
+Wave ao carregar e ao tocar no Ludo (toque também fala curto; tocando
+enquanto fala, interrompe). Arrastar gira a câmera do modelo. Versão
+visível na tela (subtítulo "· v0.8.0" e linha de diagnóstico). Voz
+interna, Vosk, cérebro Gemini, autonomia e Wallet preservados; baseline
+0.7.1 guardada em ~/workspace/ludo-0.7.1-baseline.apk.
+APK 0.8.0 (versionCode 21), 46.808.295 bytes, SHA-256
+934b3e7b1a86d8c944fe5f48f57e4680a2b14e5efbc48dc70e43bd14daa2101d,
+assinatura v2/v3 verificada (mesma chave, instala por cima), pacote
+br.com.oppa, minSdk 26, targetSdk 35, dex sem AndroidX, assets
+ludo3d/index.html + model-viewer.min.js + ludo.glb conferidos no APK,
+JS validado com node --check. NÃO testado em aparelho neste ambiente —
+roteiro: instalar por cima, abrir e esperar o 3D aparecer acenando
+(diagnóstico "Ludo 3D: pronto"), tocar nele, arrastar para girar, falar
+"que horas são" (Talk) e dizer "Ludo!" com ativação ligada (Listen).

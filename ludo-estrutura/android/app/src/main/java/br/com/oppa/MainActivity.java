@@ -52,6 +52,12 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.view.MotionEvent;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -109,6 +115,12 @@ public class MainActivity extends Activity {
     private OndaView onda;
     private TextView conversa;
     private PalcoView palco;
+    // Ludo 3D (GLB com animacoes) em WebView local offline sobre o palco 2D;
+    // se falhar no aparelho, a imagem 2D continua (fallback automatico).
+    private WebView web3d;
+    private boolean ludo3dPronto = false;
+    private String estado3d = "carregando";
+    private TextView diag3d;
     private MicView botaoMic;
     private Switch escutaLudo;
     private Switch conversaContinua;
@@ -193,7 +205,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         prefs = getSharedPreferences("ludo", MODE_PRIVATE);
-        logEvento("app abriu (0.7.1); reconhecedor disponivel="
+        logEvento("app abriu (0.8.0); reconhecedor disponivel="
                 + SpeechRecognizer.isRecognitionAvailable(this)
                 + "; microfone=" + (temPermissaoMic() ? "liberado" : "bloqueado"));
         conversaId = prefs.getInt("conversation_id", -1);
@@ -220,11 +232,13 @@ public class MainActivity extends Activity {
         mostrarOuvido(escutaLudo.isChecked()
                 ? "Aguardando você dizer “Ludo”…"
                 : "Toque no microfone e fale.");
+        iniciarLudo3d();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        if (web3d != null) web3d.onResume();
         emPrimeiroPlano = true;
         atualizarDiagnostico();
         atualizarStatusAutonomia();
@@ -247,6 +261,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        if (web3d != null) web3d.onPause();
         emPrimeiroPlano = false;
         restaurarApitos();
         cancelarReinicio();
@@ -265,6 +280,7 @@ public class MainActivity extends Activity {
         pararEscuta();
         if (reconhecedor != null) { reconhecedor.destroy(); reconhecedor = null; }
         if (tts != null) { tts.stop(); tts.shutdown(); tts = null; }
+        if (web3d != null) { web3d.destroy(); web3d = null; }
         super.onDestroy();
     }
 
@@ -341,7 +357,7 @@ public class MainActivity extends Activity {
         marca.setLetterSpacing(0.06f);
         marca.setIncludeFontPadding(false);
         titulos.addView(marca);
-        TextView subtitulo = texto("Ludo — Seu Assistente Pessoal Inteligente", 12.5f, COR_SUAVE, false);
+        TextView subtitulo = texto("Ludo — Seu Assistente Pessoal Inteligente · v0.8.0", 12.5f, COR_SUAVE, false);
         subtitulo.setIncludeFontPadding(false);
         titulos.addView(subtitulo);
         topo.addView(titulos, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -367,13 +383,22 @@ public class MainActivity extends Activity {
         // Palco holográfico: personagem transparente, brilho, anéis e pedestal
         palco = new PalcoView(this);
         palco.setContentDescription("Ludo, o ETzinho oficial da OPPA");
-        palco.setOnClickListener(v -> { if (falando) pararFala(); });
+        palco.setOnClickListener(v -> toqueNoLudo());
         int alturaPalco = Math.max(dp(240), Math.min(dp(315),
                 Math.round(getResources().getDisplayMetrics().heightPixels * 0.34f)));
+        FrameLayout palcoBox = new FrameLayout(this);
+        palcoBox.addView(palco, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        web3d = new WebView(this);
+        web3d.setBackgroundColor(Color.TRANSPARENT);
+        web3d.setVisibility(View.INVISIBLE); // so aparece com o modelo carregado
+        web3d.setContentDescription("Ludo 3D — toque para acenar, arraste para girar");
+        palcoBox.addView(web3d, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         LinearLayout.LayoutParams palcoLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, alturaPalco);
         palcoLp.topMargin = dp(-4);
-        raiz.addView(palco, palcoLp);
+        raiz.addView(palcoBox, palcoLp);
 
         estadoTxt = texto("Toque no microfone e fale", 15, COR_NEON, true);
         estadoTxt.setGravity(Gravity.CENTER);
@@ -405,7 +430,8 @@ public class MainActivity extends Activity {
         diagMic = texto("", 14, COR_TEXTO, true);
         diagOuvindo = texto("", 14, COR_TEXTO, true);
         diagVoz = texto("", 14, COR_TEXTO, true);
-        for (TextView linhaDiag : new TextView[]{diagMic, diagOuvindo, diagVoz}) {
+        diag3d = texto("", 14, COR_TEXTO, true);
+        for (TextView linhaDiag : new TextView[]{diagMic, diagOuvindo, diagVoz, diag3d}) {
             linhaDiag.setLineSpacing(0, 1.15f);
             linhaDiag.setPadding(0, dp(2), 0, dp(2));
             diagPainel.addView(linhaDiag);
@@ -822,6 +848,125 @@ public class MainActivity extends Activity {
                     ? "Aguardando você dizer “Ludo”" : "Toque no microfone e fale";
         }
         if (estadoTxt != null) estadoTxt.setText(rotulo);
+        animar3dPorEstado(novo);
+    }
+
+    private void animar3dPorEstado(Estado e) {
+        if (!ludo3dPronto || web3d == null) return;
+        String anim;
+        switch (e) {
+            case LISTENING: anim = "Listen"; break;
+            case THINKING: anim = "Think"; break;
+            case SPEAKING: anim = "Talk"; break;
+            case EXECUTING: anim = "Think"; break;
+            case SUCCESS: anim = "Happy"; break;
+            case HAPPY: anim = "Happy"; break;
+            case CURIOUS: anim = "Surprised"; break;
+            case ERROR: anim = "ShakeHead"; break;
+            default: anim = "Idle";
+        }
+        web3d.evaluateJavascript("window.ludoSetAnim && ludoSetAnim('" + anim + "')", null);
+    }
+
+    private void tocarAnimacao3d(String anim) {
+        if (!ludo3dPronto || web3d == null) return;
+        web3d.evaluateJavascript("window.ludoPlayOnce && ludoPlayOnce('" + anim + "')", null);
+    }
+
+    // Toque no personagem: acena e fala curto; se estava falando, interrompe.
+    private void toqueNoLudo() {
+        if (falando) { pararFala(); return; }
+        tocarAnimacao3d("Wave");
+        String nome = nomePreferido();
+        responderFalando(nome.isEmpty() ? "Oi! Eu sou o Ludo. O que vamos fazer?"
+                : "Oi, " + nome + "! O que vamos fazer?");
+    }
+
+    // ------------------------------------------------------------- Ludo 3D
+    // Rota: WebView local offline + model-viewer (BSD-3) embutido + GLB em
+    // assets, copiado para o armazenamento interno na primeira abertura.
+    // Qualquer falha mantem a imagem 2D; a abertura nunca trava por causa 3D.
+    private void iniciarLudo3d() {
+        new Thread(() -> {
+            try {
+                File dir = new File(getFilesDir(), "ludo3d");
+                if (!dir.exists()) dir.mkdirs();
+                for (String nome : new String[]{"index.html", "model-viewer.min.js", "ludo.glb"}) {
+                    File destino = new File(dir, nome);
+                    long esperado = -1;
+                    try (InputStream in = getAssets().open("ludo3d/" + nome)) {
+                        esperado = in.available();
+                    } catch (Throwable ignored) { }
+                    if (destino.exists() && esperado > 0 && destino.length() == esperado) continue;
+                    try (InputStream in = getAssets().open("ludo3d/" + nome);
+                         OutputStream out = new FileOutputStream(destino)) {
+                        byte[] buf = new byte[65536];
+                        int n;
+                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    }
+                }
+                File index = new File(dir, "index.html");
+                ui.post(() -> carregarLudo3d(index));
+            } catch (Throwable t) {
+                ui.post(() -> falharLudo3d("copia do modelo: " + t.getMessage()));
+            }
+        }).start();
+    }
+
+    private void carregarLudo3d(File index) {
+        try {
+            WebSettings ws = web3d.getSettings();
+            ws.setJavaScriptEnabled(true);
+            ws.setDomStorageEnabled(true);
+            ws.setAllowFileAccess(true);
+            ws.setMediaPlaybackRequiresUserGesture(false);
+            web3d.setWebChromeClient(new WebChromeClient());
+            web3d.setWebViewClient(new WebViewClient());
+            web3d.addJavascriptInterface(new Object() {
+                @JavascriptInterface public void onReady(String animacoes) {
+                    ui.post(() -> {
+                        ludo3dPronto = true;
+                        estado3d = "pronto";
+                        web3d.setVisibility(View.VISIBLE);
+                        palco.setMostrarPersonagem(false);
+                        logEvento("Ludo 3D pronto; animacoes=" + animacoes);
+                        animar3dPorEstado(estado);
+                        tocarAnimacao3d("Wave");
+                        atualizarDiagnostico();
+                    });
+                }
+                @JavascriptInterface public void onError(String erro) {
+                    ui.post(() -> falharLudo3d(erro));
+                }
+                @JavascriptInterface public void onTap() {
+                    ui.post(() -> toqueNoLudo());
+                }
+            }, "Ludo3D");
+            // Arrastar gira o modelo sem a rolagem da tela roubar o toque
+            web3d.setOnTouchListener((v, ev) -> {
+                if (ev.getAction() == MotionEvent.ACTION_DOWN
+                        || ev.getAction() == MotionEvent.ACTION_MOVE) {
+                    v.getParent().requestDisallowInterceptTouchEvent(true);
+                }
+                return false;
+            });
+            web3d.loadUrl("file://" + index.getAbsolutePath());
+            // Se nao carregar em 15s, fica a imagem 2D (sem travar nada)
+            ui.postDelayed(() -> {
+                if (!ludo3dPronto) falharLudo3d("tempo esgotado ao carregar");
+            }, 15000);
+        } catch (Throwable t) {
+            falharLudo3d(String.valueOf(t.getMessage()));
+        }
+    }
+
+    private void falharLudo3d(String motivo) {
+        if (ludo3dPronto) return;
+        estado3d = "imagem 2D (" + motivo + ")";
+        if (web3d != null) web3d.setVisibility(View.INVISIBLE);
+        if (palco != null) palco.setMostrarPersonagem(true);
+        logEvento("Ludo 3D nao carregou, usando imagem 2D: " + motivo);
+        atualizarDiagnostico();
     }
 
     private void animar() {
@@ -881,6 +1026,10 @@ public class MainActivity extends Activity {
         String hora = new SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(new Date());
         eventos.add(hora + " " + evento);
         while (eventos.size() > 60) eventos.remove(0);
+        if (diag3d != null) {
+            diag3d.setText("👽 Ludo 3D: " + estado3d + " · v0.8.0");
+            diag3d.setTextColor(ludo3dPronto ? Color.rgb(140, 255, 190) : Color.rgb(255, 210, 140));
+        }
         if (diagCopiavel != null) diagCopiavel.setText(textoDiagnostico());
     }
 
@@ -3660,6 +3809,8 @@ public class MainActivity extends Activity {
     private class PalcoView extends View {
         private Bitmap personagem;
         private double tempo;
+        private boolean mostrarPersonagem = true;
+        void setMostrarPersonagem(boolean mostrar) { mostrarPersonagem = mostrar; invalidate(); }
         PalcoView(android.content.Context ctx) {
             super(ctx);
             try {
@@ -3687,7 +3838,7 @@ public class MainActivity extends Activity {
                 c.drawCircle(cx, h * 0.47f, r, anel);
             }
 
-            if (personagem != null) {
+            if (personagem != null && mostrarPersonagem) {
                 float altPers = h - dp(58);
                 float largPers = altPers * personagem.getWidth() / (float) personagem.getHeight();
                 float flutua = (float) Math.sin(tempo * 2.0) * dp(5);

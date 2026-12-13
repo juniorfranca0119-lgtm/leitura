@@ -18,3 +18,10 @@ Somente arquivos de texto UTF-8: código Android (`MainActivity.java`, `AndroidM
 ## Problema principal em aberto
 
 O comando de voz abre a janela separada do Google (`RecognizerIntent`), em vez de ser capturado dentro do próprio Ludo. A ativação falando "Ludo" usa Vosk offline contínuo. Detalhes e perguntas de revisão no ESTRUTURA.md.
+
+## 0.8.0 — Ludo 3D
+O modelo `ludo.glb` (6,2 MB) e o `model-viewer.min.js` (935 KB) são
+binários/grandes e não estão neste repositório (push só aceita texto);
+o `index.html` do palco 3D está em
+`android/app/src/main/assets/ludo3d/index.html`. O GLB vai nos assets do
+APK e é renderizado offline em WebView, com fallback para a imagem 2D.
