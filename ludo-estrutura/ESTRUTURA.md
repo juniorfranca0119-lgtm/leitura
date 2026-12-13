@@ -1,223 +1,360 @@
-# Ludo (OPPA) — Estrutura do APK para revisão externa
+# Ludo (OPPA) — Estrutura completa do projeto para leitura por IA
 
-Pacote de código-fonte do app Android **Ludo** (assistente pessoal da OPPA),
-versão **0.4.0** (versionCode 15), para outra IA/desenvolvedor analisar erros —
-principalmente do fluxo de voz. **Não contém**: APK, keystore/assinatura,
-`.env`, chaves/tokens, modelo Vosk binário, AARs, caches nem build outputs
-(onde baixar as dependências está na seção 5).
+> **Para a IA revisora:** este documento descreve o estado real do app
+> **Ludo v0.8.4** (versionCode 25), assistente pessoal Android da empresa
+> **OPPA** (o assistente se chama **Ludo**; a palavra de ativação é
+> **"Ludo!"**). Leia este arquivo primeiro, depois o código-fonte nesta
+> mesma pasta. Ao final há perguntas objetivas de revisão (seção 10).
+> Responda em português brasileiro, de forma prática, apontando arquivo e
+> trecho quando sugerir correção.
 
-> Atenção: `README.md` e partes do `RELATORIO.md` descrevem fases anteriores
-> (Kotlin/Jetpack Compose). O APK atual (0.3.0→0.4.0) é **Views/Java puro**,
-> descrito aqui. A versão Compose foi abandonada porque fechava ao abrir
-> (ver histórico, seção 7) e **não** está neste pacote.
+## 1. Visão geral
 
-## 1. Árvore de arquivos (com tamanhos)
+- **Produto:** agente pessoal Android em pt-BR, com personagem oficial
+  ETzinho em 3D animado, conversa por voz e texto, cérebro de IA (Gemini),
+  memória do nome preferido do usuário, abertura/operação de aplicativos e
+  e-mail com autonomia supervisionada.
+- **Pacote:** `br.com.oppa`, nome exibido **Ludo**, minSdk 26 (Android 8),
+  targetSdk 35, versão **0.8.4** (versionCode 25), visível na tela.
+- **APK atual:** 46.816.487 bytes, SHA-256
+  `a48f853438f143da4644c6da42b34a2af968eb15ef8f35f0ca94fd1777a61316`
+  (o APK em si **não** está neste repositório; ver LEIA-ME-PUBLICO.md).
+- **Stack real:** **Views/Java puro** (sem Compose, sem AndroidX), uma única
+  Activity, build manual com aapt2/javac/d8/zipalign/apksigner (sem Gradle
+  no caminho principal). Backend Python/FastAPI existe no projeto, mas hoje
+  é **reserva opcional**: o cérebro roda direto no aparelho.
+- **Princípios de desenvolvimento adotados:** baseline estável primeiro
+  (app abre sempre), uma camada por vez, toque-para-falar e texto sempre
+  funcionando, versão visível na tela para amarrar cada print a um build,
+  diagnóstico embutido, ação nunca simulada (executar de verdade ou dizer
+  que não executou), confirmação final antes de enviar/excluir/pagar,
+  nenhum segredo em código/chat/pacotes.
+
+## 2. Árvore de arquivos publicados (texto UTF-8)
 
 ```
-ESTRUTURA.md                                  (este arquivo)
-README.md                                2.888 B   visão geral (fases 1/2)
-RELATORIO.md                            44.507 B   relatório/histórico completo
-android/
-├── build-views.sh                       3.640 B   build manual (sem Gradle)
-└── app/src/main/
-    ├── AndroidManifest.xml              1.310 B
-    ├── java/br/com/oppa/
-    │   └── MainActivity.java          112.584 B   ÚNICO arquivo Java (2.331 linhas)
-    └── res/
-        ├── values/themes.xml              334 B
-        ├── values/colors.xml              121 B
-        ├── drawable-nodpi/
-        │   ├── ludo_personagem.webp   105.352 B   ETzinho oficial (transparência)
-        │   └── ic_launcher_foreground.png 118.057 B
-        ├── mipmap-anydpi-v26/ic_launcher.xml        270 B (adaptive icon)
-        ├── mipmap-anydpi-v26/ic_launcher_round.xml  270 B
-        └── mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/
-            ic_launcher.png / ic_launcher_round.png  5.187–49.198 B cada
-backend/                                     (opcional; app funciona sem ele)
-├── Dockerfile                             208 B
-├── requirements.txt                        92 B
-└── app/
-    ├── __init__.py                          0 B
-    ├── main.py                          8.677 B   rotas FastAPI (chat/memória)
-    ├── ai_provider.py                   7.975 B   camada de IA (Gemini/OpenAI-compat/demo)
-    ├── personality.py                   3.062 B   prompt/persona do Ludo
-    ├── config.py                        2.489 B   lê variáveis de ambiente
-    ├── models.py                        1.717 B
-    └── db.py                              567 B   SQLite local / PostgreSQL
+ludo-estrutura/
+├── ESTRUTURA.md                         este arquivo
+├── LEIA-ME-PUBLICO.md                   o que foi omitido e por quê
+├── README.md                      68 linhas   2.888 B  (fases 1/2, parcial)
+├── RELATORIO.md                  872 linhas  60.346 B  histórico completo
+├── android/
+│   ├── build-views.sh             86 linhas   3.742 B  build manual
+│   └── app/src/main/
+│       ├── AndroidManifest.xml    78 linhas   3.299 B
+│       ├── java/br/com/oppa/
+│       │   ├── MainActivity.java          4.105 linhas  207.335 B
+│       │   └── LudoAcessibilidadeService.java  290 linhas  12.164 B
+│       ├── assets/ludo3d/
+│       │   └── index.html         146 linhas   5.631 B  palco 3D
+│       └── res/
+│           ├── values/{themes,colors,strings}.xml
+│           ├── xml/ludo_acessibilidade.xml  config do serviço
+│           └── mipmap-anydpi-v26/ic_launcher{,_round}.xml
+└── backend/
+    ├── requirements.txt            6 linhas      92 B
+    ├── Dockerfile
+    └── app/
+        ├── __init__.py             0 linhas       0 B
+        ├── main.py               226 linhas   8.677 B
+        ├── ai_provider.py        196 linhas   7.975 B
+        ├── personality.py         69 linhas   3.435 B
+        ├── config.py              64 linhas   2.489 B
+        ├── models.py              43 linhas   1.717 B
+        └── db.py                  21 linhas     567 B
 ```
 
-## 2. Arquitetura
+### Arquivos binários que existem no projeto mas NÃO estão aqui
 
-- **Activity única**: `br.com.oppa.MainActivity extends Activity` (sem
-  AppCompat/AndroidX/Compose). Toda a UI é programática (Views + Canvas):
-  fundo escuro neon, personagem ETzinho, balão de fala, onda sonora, ações
-  rápidas, botão grande de microfone, interruptores, diagnóstico de voz,
-  campo de texto, navegação inferior (Início/Conversar/Ferramentas/Projetos/
-  Perfil) e 9 estados visuais animados (IDLE/LISTENING/THINKING/SPEAKING/
-  EXECUTING/SUCCESS/ERROR/HAPPY/CURIOUS).
-- **Wake word offline (Vosk)**: interruptor "Ativar falando Ludo" liga o
-  `org.vosk.android.SpeechService` (AudioRecord 16 kHz) com modelo pt pequeno
-  e gramática restrita `["ludo","tudo","olá","oi","alô","oppa","[unk]"]`.
-  Ao detectar, para a escuta, responde e abre a captura do comando.
-  Se o Vosk falhar, cai para o caminho antigo com `SpeechRecognizer`.
-- **Captura do comando — PROBLEMA CONHECIDO**: usa
-  `RecognizerIntent.ACTION_RECOGNIZE_SPEECH` (pt-BR) via
-  `startActivityForResult`. Isso abre a **janela/aba separada do Google**
-  ("Fale com o Ludo — português (Brasil)") por cima do app. Funciona, mas a
-  experiência é ruim: sai da identidade visual, depende do serviço Google e
-  o usuário reclamou explicitamente. Alternativas a avaliar: reconhecer o
-  comando também com Vosk (modelo pt completo, sem gramática restrita),
-  `SpeechRecognizer` embutido com UI própria, ou outro motor offline.
-- **TTS**: `android.speech.tts.TextToSpeech` pt-BR com fallbacks de idioma
-  (pt-BR → português → idioma do aparelho → inglês), fila, interrupção ao
-  tocar no personagem/microfone.
-- **Comandos locais offline**: saudações, horas, data, ajuda, "quem é você",
-  obrigado/tchau e "pode me chamar de X" (memória do nome preferido em
-  `SharedPreferences "ludo"`). Respondem sem backend e sem internet.
-- **Backend opcional** (FastAPI/Python): `POST /api/v1/chat` com histórico +
-  memória, CRUD de memória, `GET /health`. IA real via API pública do
-  Gemini (`gemini-3.5-flash-lite`) com chave **só no servidor** (`.env`
-  local, não incluído); sem chave, modo demo identificado. O app chama via
-  `HttpURLConnection`, URL configurável na aba Perfil (ex.:
-  `http://IP-DO-PC:8000` na mesma rede). Erro de conexão vira mensagem
-  curta no balão/voz — nunca fica mudo.
-- **Diagnóstico na tela**: microfone liberado/bloqueado, ouvindo sim/não,
-  último erro do reconhecedor (código + significado), último texto ouvido,
-  estado do TTS/volume, estado do Vosk; botão "Copiar diagnóstico" no Perfil.
+| Arquivo | Tamanho | Papel |
+|---|---|---|
+| `android/app/src/main/assets/ludo3d/ludo.glb` | ~6,0 MB | Modelo 3D do ETzinho (1 mesh, skin, 3 imagens, 12 animações) |
+| `android/app/src/main/assets/ludo3d/model-viewer.min.js` | ~914 KB | Renderizador 3D (Google model-viewer 3.5.0, BSD-3) |
+| `assets/model-pt/` (no APK) | ~36 MB | Modelo Vosk pt `vosk-model-small-pt-0.3` |
+| `lib/arm64-v8a` + `lib/armeabi-v7a` (no APK) | — | `libvosk.so`, `libjnidispatch.so` |
+| `res/drawable-nodpi/ludo_personagem.webp` | ~105 KB | ETzinho 2D com transparência (fallback) |
+| `res/mipmap-*/ic_launcher*.png` | — | Ícones do app |
+| `ludo.apk` | 46.816.487 B | APK compilado e assinado v0.8.4 |
 
-## 3. Fluxo de voz passo a passo
+## 3. Arquitetura
 
-**A. Toque-para-falar (funciona no aparelho — não quebrar):**
-1. Usuário toca no microfone grande → pede `RECORD_AUDIO` se necessário.
-2. Abre `RecognizerIntent` pt-BR (janela do Google) → `onActivityResult`
-   recebe até 5 alternativas de texto.
-3. Texto vai para o cérebro local: comando local responde na hora; resto
-   vai ao backend/IA se configurado, senão aviso curto.
-4. Resposta aparece no balão e é falada pelo TTS; tocar interrompe.
+### 3.1 App Android (o produto principal)
 
-**B. Ativação falando "Ludo" (em teste):**
-1. Usuário liga o interruptor → primeira vez copia o modelo Vosk dos
-   assets para o armazenamento interno ("Preparando escuta offline…").
-2. `SpeechService` Vosk escuta continuamente com gramática restrita.
-3. Detectou palavra de chamada → para o Vosk, vibra, responde
-   "Estou aqui, Senhor Jun! O que vamos fazer?" (nome preferido salvo).
-4. Ao terminar de falar, abre o `RecognizerIntent` para o comando
-   (passo A2 em diante). Comando dito junto ("Ludo, que horas são")
-   é processado direto quando reconhecido.
-5. Fallback se Vosk indisponível: sessões de `SpeechRecognizer` com
-   gatilho amplo (qualquer fala inteligível ativa), espera ~600 ms entre
-   sessões, streams de notificação/alarme silenciados, desliga após
-   8 erros reais seguidos.
+- **`MainActivity.java`** (4.105 linhas): toda a interface e lógica.
+  Views programáticas (sem XML de layout), tema escuro neon azul/ciano,
+  navegação inferior fixa com 5 abas (Início, Conversar, Ferramentas,
+  Wallet, Perfil). Sem bibliotecas de UI.
+- **`LudoAcessibilidadeService.java`** (290 linhas): serviço de
+  acessibilidade para autonomia (seção 3.6).
+- **`assets/ludo3d/index.html`**: palco 3D em WebView offline (seção 3.2).
 
-**C. Texto**: campo "Conversar por texto" sempre acessível; mesmo cérebro
-local/backend; resposta no balão + tentativa de TTS.
+### 3.2 Personagem 3D
 
-## 4. Permissões e versões
+- WebView local **offline** com **model-viewer 3.5.0** embutido + `ludo.glb`
+  nos assets. Como o Chromium bloqueia módulo ES servido de `file://`
+  (CORS/origem opaca), os arquivos são servidos por uma **origem HTTPS
+  virtual interceptada no app** (`https://ludo.local/ludo3d/`, via
+  `shouldInterceptRequest`), tudo offline e na mesma origem.
+- A imagem 2D oficial é **fallback automático**: qualquer falha (erro do
+  modelo, timeout de 30 s, console JS) mantém o 2D e registra o motivo no
+  diagnóstico. O 2D só some após `load` + primeira animação com quadros
+  renderizados (confirmação via `requestAnimationFrame` e ponte JS→Java
+  `window.Ludo3D`).
+- O GLB tem a frente voltada para +X; a câmera inicial é
+  `camera-orbit="90deg 82deg auto"`, `field-of-view=32deg`, para o Ludo
+  ficar **de frente**, centralizado sobre o pedestal holográfico.
+  Arrastar gira; ao soltar (1,2 s) ou mudar de estado, volta à frente.
+- **12 animações no GLB:** `Idle, Wave, Talk, Listen, Think, Nod,
+  ShakeHead, Happy, Surprised, Bow, Walk, Jump`.
+  - Por estado real (contínuas): Idle aguardando, Listen ouvindo,
+    Think pensando, Walk executando, Talk falando, Happy feliz/sucesso,
+    Surprised curioso, ShakeHead erro.
+  - Gestos únicos com prioridade temporária sobre o estado (tocam 1 vez e
+    voltam): Wave ao abrir/tocar, Bow após o Wave e em saudações,
+    Jump ao concluir tarefa com sucesso, e comandos diretos de voz/texto
+    ("acena", "pula", "anda", "faz reverência", "comemora", "concorda",
+    "nega", "surpreso", "pensa").
+  - Toque curto no personagem = interagir (acena + fala curta; se estiver
+    falando, interrompe). Arrastar = girar a câmera.
 
-- Permissões: `INTERNET`, `RECORD_AUDIO`, `VIBRATE`.
-- `<queries>` para `RecognitionService` e `RECOGNIZE_SPEECH` (Android 11+).
-- `usesCleartextTraffic=true` (backend local http na rede doméstica).
-- `extractNativeLibs=true` (libs nativas do Vosk/JNA).
-- App 0.4.0 / versionCode 15; **minSdk 26, targetSdk 35**; pacote
-  `br.com.oppa`; label "Ludo"; ícone do ETzinho; APK final ~41 MB
-  (modelo Vosk embutido), libs nativas arm64-v8a + armeabi-v7a.
+### 3.3 Voz: ativação, captura e fala (três estágios separados)
 
-## 5. Dependências (não incluídas — onde baixar)
+1. **Ativação "Ludo!" (wake word):** **Vosk offline contínuo** em
+   português (`vosk-android 0.3.75` + JNA 5.18.1, Apache-2.0; modelo
+   `vosk-model-small-pt-0.3`), com gramática restrita
+   `["ludo","tudo","olá","oi","alô","oppa","[unk]"]`. Sem sessões do
+   reconhecedor do sistema, sem apitos em loop, sem internet. Interruptor
+   "Ativar falando Ludo" no Perfil, **desligado por padrão**; só escuta com
+   o app aberto e o interruptor ligado (sem escuta oculta/em segundo plano
+   irrestrita). Se o Vosk falhar, volta à escuta antiga e o diagnóstico
+   mostra o estado.
+2. **Captura do comando:** `SpeechRecognizer` **interno** à Activity, em
+   sessão única (toque no microfone ou logo após a ativação), com resultados
+   parciais visíveis. Erro/silêncio encerram a sessão sem loop de reinício.
+   A janela externa do Google (`RecognizerIntent`) existe **só** como
+   alternativa explícita no botão "Voz do celular" (Perfil > Diagnóstico).
+3. **Fala:** TTS pt-BR nativo com fallback de idioma, fila, interrupção ao
+   tocar no Ludo/microfone e retorno à escuta no modo contínuo. Sem motor
+   de voz, a resposta fica no balão.
 
-| Dependência | Versão | Origem | Licença |
+### 3.4 Cérebro (IA) e memória
+
+- **Gemini direto no aparelho**, sem depender de computador/backend ligado:
+  modelo `gemini-3.5-flash-lite` via HTTPS
+  (`generativelanguage.googleapis.com`, header `x-goog-api-key`).
+- A chave é colada pelo usuário no campo **"Chave do Gemini"** da aba
+  Perfil e fica **só no aparelho** (SharedPreferences) — nunca no código,
+  no APK, nos logs, no diagnóstico ou no chat. Botão "Testar cérebro".
+- Prompt de personalidade: Ludo, desenvolvido pela OPPA, pt-BR, direto,
+  construtor; **nunca simular ação** nem dizer que fez o que não fez.
+- **Memória:** nome preferido ("pode me chamar de Senhor Jun") salvo no
+  aparelho, usado em saudações/respostas e editável no Perfil; histórico
+  curto da conversa na sessão entra no contexto.
+
+### 3.5 Roteador de intenções (ação nunca vira conversa)
+
+Antes do Gemini, um roteador determinístico classifica o pedido:
+
+- **Comandos locais offline:** horas, data, ajuda, saudações, gestos,
+  nome preferido — resposta instantânea sem rede.
+- **Ações:** abrir aplicativo (por nome, entre os instalados), pesquisar na
+  web, abrir site, buscar no Gmail, mandar e-mail, operar aplicativo.
+  Pedido de ação **nunca** cai no modelo para "simular"; faltando campo
+  (destinatário/assunto/mensagem), o app pergunta um por vez.
+- **Conversa livre:** vai ao Gemini e a resposta é falada + balão.
+- Pergunta de explicação ("como mando um e-mail?", "como você pula?")
+  segue conversa normal.
+
+### 3.6 Autonomia (operar aplicativos e e-mail)
+
+- `LudoAcessibilidadeService`: lê a árvore da tela atual (textos,
+  descrições, clicáveis, editáveis), clica por texto/descrição, digita em
+  campos, rola e volta. Config em `res/xml/ludo_acessibilidade.xml`
+  (`canRetrieveWindowContent`, `canPerformGestures`).
+- Ativação **manual e guiada** pelo usuário em Configurações >
+  Acessibilidade > "Ludo — autonomia" (botão na aba Ferramentas abre o
+  caminho; status ligado/desligado visível; botão "Parar tarefa"; registro
+  de passos na tela).
+- **E-mail autônomo:** "manda um e-mail para X assunto Y mensagem Z" →
+  resumo e confirmação inicial → abre o Gmail, toca Escrever, preenche
+  destinatário/assunto/mensagem → **confirmação final** → só então toca
+  Enviar. Sem autonomia ligada: explica como ligar e deixa o rascunho
+  preenchido no Gmail.
+- **Operar aplicativo:** tarefas guiadas (ex.: "abre o YouTube e pesquisa
+  música relaxante") e tarefas livres com o Gemini decidindo **um passo
+  por vez** a partir de resumo mascarado da tela, máximo de 8 passos.
+- **Segurança:** confirmação obrigatória antes de enviar/pagar/comprar/
+  excluir/alterar conta; para diante de tela de senha/PIN/código/
+  pagamento; nunca lê nem digita senhas (campos de senha mascarados e
+  recusados); notificação da tarefa com toque para parar; comando
+  "parar tarefa".
+
+### 3.7 OPPA Wallet (demonstração)
+
+Aba própria "OPPA Wallet — em breve", saldo simulado marcado
+**DEMONSTRAÇÃO — sem dinheiro real**. Pix/Transferir apenas explicam que
+transferência bancária real exige instituição licenciada/API Pix e
+confirmação em cada operação. Nenhum dado bancário é coletado e nenhuma
+transferência é fingida.
+
+### 3.8 Backend (reserva opcional)
+
+FastAPI + Pydantic + SQLAlchemy (`backend/`): `POST /api/v1/chat` com
+histórico/memória, conversas, memória CRUD, `GET /health`, camada
+`AIProvider` independente de provedor (Gemini nativo ou OpenAI-compatível),
+SQLite local por padrão / PostgreSQL via `DATABASE_URL`. Chaves só em
+`.env` do servidor (não publicado). Hoje o app não depende dele.
+
+## 4. Layout atual (v0.8.4)
+
+- **Início (Home limpa):** topo OPPA + engrenagem (abre Perfil), balão de
+  fala, Ludo 3D no pedestal holográfico, estado/onda sonora, uma linha de
+  status discreta (ouvindo/aguardando + versão), microfone grande, campo
+  de texto discreto, navegação inferior. Só isso.
+- **Conversar:** histórico da sessão.
+- **Ferramentas:** atalhos (Navegar na Web, Abrir Aplicativos, E-mails,
+  OPPA Wallet), aplicativos comuns detectados, abrir app pelo nome,
+  pesquisar na web, e-mail (abrir Gmail, buscar, rascunho) e seção
+  Autonomia (status, ativar acessibilidade, parar tarefa, exemplos).
+- **Wallet:** demonstração (seção 3.7).
+- **Perfil:** nome preferido, campo "Chave do Gemini" + "Testar cérebro",
+  interruptores "Ativar falando Ludo" e conversa contínua, e seção
+  Diagnóstico completa (microfone, ouvindo, último erro em linguagem
+  simples, último ouvido, voz/volume, estado do 3D, Testar voz, Ouvir
+  agora, Voz do celular, Configurações do app, Copiar diagnóstico).
+
+## 5. Fluxos passo a passo
+
+### 5.1 Toque-para-falar (baseline que sempre funciona)
+1. Usuário toca no microfone grande → permissão pedida se necessário.
+2. Sessão única de `SpeechRecognizer` interno pt-BR, parciais na tela.
+3. Texto final → roteador de intenções (seção 3.5).
+4. Resposta falada (TTS) + balão + animação Talk; gesto se aplicável.
+
+### 5.2 Ativação falando "Ludo!"
+1. Interruptor ligado no Perfil → Vosk escuta offline continuamente.
+2. Detectou palavra de chamada → para a escuta, responde "Estou aqui,
+   Senhor Jun! O que vamos fazer?" (nome preferido salvo) e abre a
+   captura interna para o comando seguinte. Comando dito junto
+   ("Ludo, que horas são") é processado direto.
+3. Após responder, retoma a escuta de ativação.
+
+### 5.3 Mandar e-mail (autonomia)
+1. Roteador reconhece pedido de e-mail (qualquer fraseado) antes do Gemini.
+2. Coleta destinatário/assunto/mensagem um por vez, se faltarem
+   (aceita "nome arroba exemplo ponto com", "sem assunto", "cancelar").
+3. Resumo + confirmação inicial do usuário.
+4. Autonomia ligada: abre Gmail, preenche tudo, pede confirmação final,
+   só então envia. Desligada: oferece ativar ou abrir rascunho preenchido.
+5. Sucesso só é contado com o Gmail aberto/preenchido e envio confirmado —
+   nunca por afirmação do modelo.
+
+### 5.4 Conversa livre (cérebro)
+1. Pedido não é comando local nem ação → Gemini com personalidade,
+   nome preferido e histórico curto.
+2. Resposta falada + balão. Sem chave: pede para colar no Perfil.
+   Erro de rede/chave/limite: mensagem simples, sem expor a chave.
+
+## 6. Permissões e manifesto
+
+- `INTERNET` (Gemini, web), `RECORD_AUDIO` (voz/Vosk), `VIBRATE`
+  (feedback), `POST_NOTIFICATIONS` (tarefa autônoma).
+- Serviço de acessibilidade declarado com
+  `BIND_ACCESSIBILITY_SERVICE`, ativado manualmente pelo usuário.
+- `<queries>` para reconhecimento de voz, navegador, e-mail, busca web e
+  pacotes comuns (WhatsApp, YouTube, Gmail, Chrome, Instagram, Facebook,
+  Telegram, Spotify, Maps, Fotos, Play Store) — detecção do que está
+  instalado para os atalhos.
+- `hardwareAccelerated=true` (WebGL do 3D), `extractNativeLibs=true`
+  (Vosk/JNA), `usesCleartextTraffic=true` (backend local de
+  desenvolvimento; revisar antes de produção).
+
+## 7. Dependências e onde baixar
+
+| Dependência | Versão | Licença | Origem |
 |---|---|---|---|
-| Vosk Android | `com.alphacephei:vosk-android:0.3.75` (AAR) | Maven Central | Apache-2.0 |
-| JNA | `net.java.dev.jna:jna:5.18.1` (AAR, `@aar`) | Maven Central | Apache-2.0 |
-| Modelo de voz pt | `vosk-model-small-pt-0.3` | https://alphacephei.com/vosk/models/vosk-model-small-pt-0.3.zip | Apache-2.0 |
+| Vosk Android | 0.3.75 (AAR) | Apache-2.0 | Maven Central `com.alphacephei:vosk-android` |
+| JNA | 5.18.1 (AAR) | Apache-2.0 | Maven Central `net.java.dev.jna:jna` |
+| Modelo Vosk pt | `vosk-model-small-pt-0.3` | Apache-2.0 | alphacephei.com/vosk/models |
+| model-viewer | 3.5.0 | BSD-3 | Google (npm `@google/model-viewer`) |
+| Gemini API | `gemini-3.5-flash-lite` | serviço | generativelanguage.googleapis.com |
+| Backend | FastAPI/Uvicorn/Pydantic/SQLAlchemy/httpx/psycopg | — | `backend/requirements.txt` |
 
-O build extrai dos AARs: `classes.jar` (dex) e `jni/{arm64-v8a,armeabi-v7a}/
-libvosk.so` + `libjnidispatch.so`; o modelo vai para `assets/model-pt/` no APK.
-Pesquisa de alternativas (openWakeWord, Porcupine, sherpa-onnx, whisper.cpp)
-e motivos da escolha estão no `RELATORIO.md`.
+Alternativas avaliadas para wake word e descartadas: openWakeWord (exige
+treinar modelo "Ludo"; pré-treinados CC BY-NC-SA), Picovoice Porcupine
+(exige AccessKey/conta), sherpa-onnx KWS (modelos en/zh, licença do modelo
+incerta), whisper.cpp (transcrição completa, pesado para ativação).
 
-Backend: Python + FastAPI (ver `backend/requirements.txt`); variáveis de
-ambiente esperadas (valores NÃO incluídos): `DATABASE_URL`, `OPPA_API_TOKEN`,
-`AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL`, `GEMINI_API_KEY`, `GEMINI_MODEL`.
+## 8. Como compilar manualmente (sem Gradle)
 
-## 6. Como compilar (manual, sem Gradle)
+Pré-requisitos: JDK 17, Android SDK 35 (build-tools 35.0.0), AARs do Vosk
+e JNA, modelo Vosk pt, `ludo.glb`, `model-viewer.min.js`, imagens do
+personagem/ícones e uma keystore própria. Script: `android/build-views.sh`
+(a senha da keystore está como `<SENHA_DA_SUA_KEYSTORE>` nesta cópia).
 
-Pré-requisitos: JDK 17, Android SDK (platform android-35, build-tools
-35.0.0), os 3 itens da seção 5 numa pasta, e uma keystore própria.
-O `android/build-views.sh` faz, do zero a cada build:
+Resumo do script: `aapt2 compile` dos recursos → extrai AARs/modelo →
+`aapt2 link` (manifest + recursos + `R.java` coerentes, do zero) →
+`javac` (R.java + MainActivity + serviço, contra `android.jar` + jars do
+Vosk/JNA) → `d8` → empacota dex + libs nativas (arm64/armeabi) →
+`zipalign` → `apksigner` (v2/v3) → verificações (`apksigner verify`,
+`aapt dump badging`, SHA-256).
 
-1. `aapt2 compile` dos recursos;
-2. extrai AARs do Vosk/JNA e o modelo pt para assets;
-3. `aapt2 link` (manifest + recursos + `R.java` coerentes, versão/SDKs);
-4. `javac` (Java 17) de `R.java` + `MainActivity.java` contra
-   `android.jar` + `classes.jar` do Vosk/JNA;
-5. `d8 --release --min-api 26` (classes do app + Vosk + JNA);
-6. monta o APK com dex + libs nativas, `zipalign`, `apksigner sign/verify`.
+## 9. Histórico de problemas resolvidos e pendências
 
-Observações: os caminhos no script (`$HOME/workspace/tools/...`) e a
-keystore/senha são do ambiente original — ajuste para os seus
-(no pacote, a senha foi substituída por `<SENHA_DA_SUA_KEYSTORE>`).
-Não há Gradle/AndroidX de propósito: o build manual com bibliotecas
-Compose gerava APK que fechava ao abrir (seção 7).
+### Resolvidos (validados no aparelho, salvo indicação)
+- App Compose fechava ao abrir (bibliotecas/manifest/IDs de recurso no
+  build manual) → reescrito em Views/Java puro sem bibliotecas de UI.
+- Design inicial feio/quadrado azul → transparência real, pedestal
+  holográfico, layout da referência; Home depois limpa (v0.8.4).
+- "Ludo" entendido como "tudo bom"/"Olá" e sessões com intervalos/apitos
+  → wake word offline contínuo com Vosk.
+- Janela separada do Google em todo comando → captura interna em sessão
+  única (PR #1 deste repositório, mesclado após teste no aparelho);
+  Google só como alternativa explícita.
+- Cérebro simulando envio de e-mail → roteador de intenções antes do
+  modelo + prompt anti-simulação.
+- 3D não carregava (`file://` + módulo ES bloqueado por CORS) → origem
+  HTTPS virtual interceptada no app; modelo de lado → câmera a 90°.
 
-## 7. Histórico de problemas no aparelho real
+### Pendências conhecidas
+1. **Teste completo da autonomia/e-mail no aparelho** (v0.7.1+): instalar,
+   ligar "Ludo — autonomia", mandar e-mail e confirmar que o Gmail abre
+   preenchido e só envia após a confirmação final.
+2. **Play Protect** bloqueia a instalação por fora da Play Store por causa
+   da permissão de acessibilidade (caminho manual: "Instalar mesmo assim"
+   ou pausar a verificação, instalar e religar; "Permitir configurações
+   restritas" para ativar a acessibilidade).
+3. **OPPA Wallet real:** exige instituição licenciada/API Pix; hoje é só
+   demonstração identificada.
+4. Gestão completa de e-mail via Gmail OAuth (hoje: abrir/buscar/rascunho
+   + autonomia pela interface do Gmail).
+5. Ativação "Ludo!" com app fechado (foreground service) — não prometida;
+   hoje só com app aberto e interruptor ligado.
+6. `usesCleartextTraffic=true` e chave Gemini no aparelho são adequados
+   para desenvolvimento; produção pede backend com autenticação própria
+   (nunca embutir segredo permanente no APK).
 
-1. **Crash ao abrir (0.2.x, Compose)**: APK compilado manualmente fechava
-   imediatamente (flash). Causas encontradas: manifests de bibliotecas
-   AndroidX não mesclados e `R.java` reutilizado de build anterior com IDs
-   de recurso trocados. Solução: reescrever em Views/Java puro sem
-   bibliotecas (0.3.0) — abriu. Design inicial feio (quadrado azul atrás do
-   personagem); redesenhado com transparência real (0.3.1).
-2. **Não respondia ao "Ludo" (0.3.1–0.3.4)**: escuta desligada por padrão
-   após reinstalar; loop do `SpeechRecognizer` morria em erros comuns;
-   detecção rígida. Adicionados diagnóstico visível, botão "Testar voz",
-   respostas locais offline e conversa por texto.
-3. **Reconhecedor entende "Ludo" como "tudo bom" / "Olá"** (evidência em
-   screenshot: microfone liberado, voz pronta 15/15, código 7
-   ERROR_NO_MATCH, "Ouvi: tudo bom" e depois "Ouvi: Olá"). Palavra curta
-   sozinha é fraca no reconhecedor do Google. Mitigações: gatilho tolerante
-   em resultados parciais, depois gatilho amplo (qualquer fala ativa).
-4. **Loop de microfone (0.3.5)**: escuta automática reiniciando o
-   `SpeechRecognizer` em 350–900 ms → entrava/saía do microfone apitando,
-   sem comando nem resposta. Solução (0.3.6): escuta automática desligada
-   por padrão; modo principal = tocar para falar. **Funcionou** — resposta
-   por voz confirmada pelo usuário.
-5. **Wake word sem toque (0.3.7–0.3.8)**: sessões espaçadas de 4 s perdiam
-   a fala ("Ouvindo: não" na foto); sensibilidade alta melhorou, mas o
-   reconhecedor continuava entendendo "Olá". Decisão: motor offline
-   contínuo tipo Jarvis.
-6. **Vosk (0.4.0, atual)**: wake word offline contínuo implementado e em
-   teste no aparelho. **Problema atual relatado**: ao ativar/tocar, o
-   comando abre a **janela separada do Google** (`RecognizerIntent`) —
-   experiência ruim, fora da identidade do app. É o principal ponto a
-   revisar.
+## 10. Perguntas objetivas para a IA revisora
 
-## 8. Perguntas objetivas para a revisão
-
-1. Como capturar o **comando** sem a janela do Google, mantendo pt-BR e
-   baixa latência? Vale usar o próprio Vosk com modelo pt completo
-   (sem gramática restrita) para o comando? Impacto em tamanho/precisão?
-2. O uso do Vosk está correto? (ciclo de vida do `SpeechService`,
-   `Recognizer` com gramática, cópia do modelo dos assets, parada/retomada
-   em `onPause/onResume`, vazamento de AudioRecord, consumo de bateria em
-   escuta contínua, comportamento com o app em segundo plano.)
-3. Há risco de o Vosk e o `RecognizerIntent`/`SpeechRecognizer` disputarem
-   o microfone (um não liberando antes do outro abrir)? A sequência
-   parar Vosk → TTS → abrir comando está segura?
-4. A gramática restrita `["ludo","tudo","olá","oi","alô","oppa","[unk]"]`
-   é boa para wake word "Ludo" em pt-BR? Falsos positivos/negativos
-   esperados? Melhor limiar/confiança ou palavra alternativa?
-5. Erros de ciclo de vida na `MainActivity` única (2.331 linhas):
-   callbacks após `onDestroy`, timers/handlers vazando, TTS não liberado,
-   threads do backend/Vosk tocando UI fora da main thread?
-6. O build manual (aapt2/javac/d8/zipalign/apksigner) está correto e
-   reproduzível? Riscos de IDs de recurso, dex multidex, alinhamento de
-   libs nativas, assinatura v2/v3?
-7. Segurança/privacidade: `usesCleartextTraffic`, token do backend,
-   escuta contínua só com interruptor explícito — algo a corrigir já?
-8. Estrutura: vale quebrar a `MainActivity` monolítica em classes
-   (voz, UI, cérebro local, rede) sem voltar ao Compose/AndroidX?
-   Qual a menor refatoração segura?
-9. Bateria/UX da escuta contínua: foreground service com notificação é
-   necessário para wake word com app minimizado? Restrições do Android
-   12–15 para microfone em segundo plano?
-10. Algum bug óbvio no backend FastAPI ou no contrato app↔backend?
+1. O roteador de intenções cobre bem os fraseados de ação em pt-BR sem
+   capturar conversa comum? Que casos escapam para o Gemini?
+2. A sessão única de `SpeechRecognizer` interno está correta em ciclo de
+   vida (permissão, erro, silêncio, pausa/retomada, disputa com o Vosk
+   pelo microfone)? Há risco de loop de apitos/reinício?
+3. O uso do Vosk (gramática restrita, pausa durante comando/TTS) está
+   correto e econômico em bateria? Como reduzir falso aceite?
+4. A ponte WebView/model-viewer (origem virtual, fallback 2D, timeout,
+   console no diagnóstico) é robusta? Vale migrar para Filament/gltfio?
+5. O serviço de acessibilidade lê e age com segurança (máscara de senhas,
+   confirmações, parada, limite de passos)? Que telas/fluxos quebram?
+6. O fluxo de e-mail autônomo é confiável nas variações da interface do
+   Gmail? Como provar o envio sem depender de afirmação do modelo?
+7. A chave Gemini só no aparelho e o backend reserva estão bem desenhados
+   para a próxima etapa (autenticação app↔backend sem segredo no APK)?
+8. O build manual (aapt2/javac/d8) é reproduzível por terceiros com as
+   dependências listadas? O que falta documentar?
+9. Que refatoração mínima você faria no `MainActivity.java` de 4.105
+   linhas sem quebrar a baseline que abre e responde?
+10. Para a Wallet sair da demonstração, qual o caminho regulatório/técnico
+    mínimo no Brasil (Pix via instituição licenciada) sem coletar dados
+    bancários no app?

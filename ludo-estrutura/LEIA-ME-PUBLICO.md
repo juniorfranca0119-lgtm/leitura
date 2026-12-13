@@ -1,27 +1,51 @@
-# Ludo — estrutura pública para revisão
+# Ludo — estrutura pública para leitura por IA
 
-Esta pasta foi publicada para outra IA (ou qualquer pessoa) visualizar e revisar a estrutura do app **Ludo** (assistente pessoal Android da OPPA, versão 0.4.0).
+Esta pasta foi publicada para a IA do Senhor Jun (ou qualquer pessoa)
+**ler e revisar a estrutura completa** do app **Ludo**, assistente pessoal
+Android da OPPA, na versão **0.8.4** (versionCode 25).
 
-Comece pelo [ESTRUTURA.md](ESTRUTURA.md): ele traz a árvore de arquivos, a arquitetura, o fluxo de voz, o histórico de problemas no aparelho e perguntas objetivas para revisão.
+## Por onde começar
+
+1. **[ESTRUTURA.md](ESTRUTURA.md)** — documento principal, feito para
+   leitura por IA: visão geral, árvore de arquivos com tamanhos/linhas,
+   arquitetura (3D, voz, cérebro Gemini, roteador de intenções, autonomia
+   por acessibilidade, Wallet demonstração), layout das abas, fluxos passo
+   a passo, permissões, dependências e onde baixar, como compilar,
+   histórico de problemas, pendências e 10 perguntas objetivas de revisão.
+   - Leitura direta (raw):
+     https://raw.githubusercontent.com/juniorfranca0119-lgtm/leitura/main/ludo-estrutura/ESTRUTURA.md
+2. **Código-fonte** nesta pasta: `MainActivity.java`,
+   `LudoAcessibilidadeService.java`, `AndroidManifest.xml`,
+   `assets/ludo3d/index.html`, `android/build-views.sh` e `backend/`
+   (FastAPI, reserva opcional).
+3. **RELATORIO.md** — histórico detalhado de cada versão e teste.
 
 ## O que está aqui
 
-Somente arquivos de texto UTF-8: código Android (`MainActivity.java`, `AndroidManifest.xml`, recursos XML), script de compilação manual (`android/build-views.sh`), backend FastAPI em Python e os relatórios em Markdown.
+Somente arquivos de texto UTF-8: código Android (Java, XML, HTML/JS do
+palco 3D), script de compilação manual, backend Python e relatórios em
+Markdown.
 
 ## O que foi omitido (e por quê)
 
-- **Imagens binárias** (personagem ETzinho `ludo_personagem.webp`, ícones `ic_launcher*.png`): o método de publicação usado só aceita arquivos de texto UTF-8. Os caminhos e tamanhos estão listados no ESTRUTURA.md.
-- **APK compilado**: não está neste repositório.
-- **Modelo de voz Vosk** (`vosk-model-small-pt-0.3`, ~41 MB no APK) e as bibliotecas Vosk/JNA (AAR): não estão neste repositório; versões e onde baixar estão no ESTRUTURA.md.
-- **Segredos**: nenhuma chave de API, senha, keystore de assinatura ou arquivo `.env` foi publicado. No `build-views.sh`, a senha da keystore aparece apenas como `<SENHA_DA_SUA_KEYSTORE>`.
+O método de publicação aceita apenas texto UTF-8, então ficaram de fora os
+binários — todos listados com tamanho e papel no ESTRUTURA.md:
 
-## Problema principal em aberto
+- **APK compilado** `ludo.apk` (46.816.487 bytes, SHA-256 no ESTRUTURA.md).
+- **Modelo 3D** `ludo.glb` (~6,0 MB, 12 animações) e
+  `model-viewer.min.js` (~914 KB).
+- **Modelo de voz Vosk** `vosk-model-small-pt-0.3` e bibliotecas Vosk/JNA
+  (AAR + `.so`): versões e onde baixar estão no ESTRUTURA.md.
+- **Imagens** do personagem 2D e ícones do app.
+- **Segredos:** nenhuma chave de API, senha, keystore de assinatura ou
+  arquivo `.env`. No `build-views.sh`, a senha aparece apenas como
+  `<SENHA_DA_SUA_KEYSTORE>`; a chave do Gemini fica só no aparelho do
+  usuário, no campo próprio da aba Perfil.
 
-O comando de voz abre a janela separada do Google (`RecognizerIntent`), em vez de ser capturado dentro do próprio Ludo. A ativação falando "Ludo" usa Vosk offline contínuo. Detalhes e perguntas de revisão no ESTRUTURA.md.
+## Estado atual em uma frase
 
-## 0.8.0 — Ludo 3D
-O modelo `ludo.glb` (6,2 MB) e o `model-viewer.min.js` (935 KB) são
-binários/grandes e não estão neste repositório (push só aceita texto);
-o `index.html` do palco 3D está em
-`android/app/src/main/assets/ludo3d/index.html`. O GLB vai nos assets do
-APK e é renderizado offline em WebView, com fallback para a imagem 2D.
+O Ludo 0.8.4 abre com o personagem 3D animado de frente, responde por voz
+e texto com cérebro Gemini, ativa falando "Ludo!" via Vosk offline, executa
+ações por roteador de intenções e autonomia supervisionada; as pendências
+são o teste completo do e-mail autônomo no aparelho, o bloqueio do Play
+Protect na instalação manual e a Wallet real (hoje demonstração).
