@@ -3,6 +3,10 @@ package br.com.oppa;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.app.SearchManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -124,6 +128,15 @@ public class MainActivity extends Activity {
     private EditText campoGemini;
     private EditText campoNome;
     private EditText campoTexto;
+    private TextView statusAutonomia;
+    private TextView logTarefa;
+
+    // Autonomia real (agente de acessibilidade): tarefa em andamento,
+    // passos registrados e cancelamento pelo usuário a qualquer momento.
+    private boolean tarefaAtiva = false;
+    private volatile boolean tarefaCancelada = false;
+    private int tarefaGeracao = 0;
+    private final ArrayList<String> passosTarefa = new ArrayList<>();
 
     private Estado estado = Estado.IDLE;
     private SpeechRecognizer reconhecedor;
@@ -171,7 +184,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         prefs = getSharedPreferences("ludo", MODE_PRIVATE);
-        logEvento("app abriu (0.6.0); reconhecedor disponivel="
+        logEvento("app abriu (0.7.0); reconhecedor disponivel="
                 + SpeechRecognizer.isRecognitionAvailable(this)
                 + "; microfone=" + (temPermissaoMic() ? "liberado" : "bloqueado"));
         conversaId = prefs.getInt("conversation_id", -1);
@@ -205,7 +218,22 @@ public class MainActivity extends Activity {
         super.onResume();
         emPrimeiroPlano = true;
         atualizarDiagnostico();
+        atualizarStatusAutonomia();
+        if (getIntent() != null && getIntent().getBooleanExtra("parar_tarefa", false)) {
+            getIntent().removeExtra("parar_tarefa");
+            pararTarefa("você tocou em parar");
+        }
         if (escutaLudo != null && escutaLudo.isChecked()) agendarReinicio(600);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent != null && intent.getBooleanExtra("parar_tarefa", false)) {
+            intent.removeExtra("parar_tarefa");
+            pararTarefa("você tocou em parar");
+        }
     }
 
     @Override
@@ -1929,10 +1957,24 @@ public class MainActivity extends Activity {
 
     private LinearLayout montarFerramentas() {
         LinearLayout p = painelBase("Ferramentas e autonomia");
-        p.addView(textoPainel("Eu abro aplicativos, pesquiso na web e preparo e-mails. "
-                + "Por voz ou texto: “abrir WhatsApp”, “pesquisar na web previsão do tempo”, "
-                + "“novo e-mail para nome@exemplo.com assunto Olá mensagem Tudo bem?”. "
-                + "Nada sensível é enviado sem você revisar e confirmar."));
+        p.addView(textoPainel("Eu abro aplicativos, pesquiso na web e, com a autonomia ligada, "
+                + "operando o aplicativo por você: mando e-mail pelo Gmail e faço tarefas passo a passo. "
+                + "Nada sensível acontece sem a sua confirmação."));
+
+        // ---- Autonomia real: agente de acessibilidade ----
+        p.addView(texto("Autonomia (operar aplicativos sozinho)", 15, COR_NEON, true));
+        statusAutonomia = textoPainel("");
+        p.addView(statusAutonomia);
+        p.addView(textoPainel("Para eu enxergar a tela e tocar por você, ligue o serviço "
+                + "“Ludo — autonomia” em Configurações > Acessibilidade. Exemplos depois de ligar: "
+                + "“manda um e-mail para nome@exemplo.com assunto Olá mensagem Tudo bem?” ou "
+                + "“abre o YouTube e pesquisa música relaxante”. Antes de enviar e-mail eu mostro "
+                + "o resumo e peço confirmação; diante de senha ou pagamento eu paro."));
+        adicionarBotaoLinha(p, "Ativar autonomia (Acessibilidade)", v -> abrirConfigAcessibilidade());
+        adicionarBotaoLinha(p, "Parar tarefa agora", v -> pararTarefa("você pediu para parar"));
+        logTarefa = textoPainel("Nenhuma tarefa autônoma ainda.");
+        p.addView(logTarefa);
+        atualizarStatusAutonomia();
 
         p.addView(texto("Aplicativos detectados neste aparelho", 15, COR_NEON, true));
         String[][] conhecidos = {
@@ -1980,10 +2022,9 @@ public class MainActivity extends Activity {
         });
 
         p.addView(texto("E-mails", 15, COR_NEON, true));
-        p.addView(textoPainel("Nesta versão eu abro o Gmail, busco mensagens e crio rascunhos para você "
-                + "revisar e enviar. A gestão completa (ler, organizar e responder dentro do Ludo) "
-                + "é a próxima etapa: conectar o Gmail com autorização OAuth da sua conta. "
-                + "Nunca digite a senha do seu e-mail neste app."));
+        p.addView(textoPainel("Com a autonomia ligada, eu mando o e-mail sozinho pelo Gmail "
+                + "(sempre com a sua confirmação antes de enviar). Sem ela, crio rascunho para "
+                + "você revisar. Nunca digite a senha do seu e-mail neste app."));
         adicionarBotaoLinha(p, "Abrir Gmail / caixa de entrada", v -> bolha.setText(abrirGmail(0)));
         campoBuscaGmail = campo("", "Buscar no Gmail: ex. boleto, OPPA…");
         p.addView(campoBuscaGmail);
@@ -2198,6 +2239,34 @@ public class MainActivity extends Activity {
         String n = normalizar(original).replaceAll("[^a-z0-9@. ]", " ").replaceAll(" +", " ").trim();
         long atraso = 1100; // tempo de ouvir a confirmação antes de trocar de app
 
+        // Parar tarefa autônoma / ativar autonomia.
+        if (n.contains("parar tarefa") || n.contains("para a tarefa") || n.equals("para")
+                || n.contains("cancelar tarefa")) {
+            pararTarefa("você pediu para parar");
+            return "Parei a tarefa. Nada mais será tocado.";
+        }
+        if (n.contains("ativar autonomia") || n.contains("ligar autonomia")
+                || n.contains("acessibilidade")) {
+            abaSelecionada("Ferramentas");
+            return abrirConfigAcessibilidade();
+        }
+        // Pesquisar dentro do YouTube operando o aplicativo.
+        Matcher my = Pattern.compile(
+                "(?i)(?:abre|abrir)(?: o)? youtube e (?:pesquisa|pesquisar|busca|buscar|procura|procurar)(?: por)? (.+)$")
+                .matcher(original);
+        if (my.find()) return pesquisarYouTubeAutonomo(my.group(1).trim());
+        Matcher my2 = Pattern.compile(
+                "(?i)(?:pesquisa|pesquisar|busca|buscar|procura|procurar)(?: por)? (.+?) no youtube$")
+                .matcher(original);
+        if (my2.find()) return pesquisarYouTubeAutonomo(my2.group(1).trim());
+        // Mensagem em aplicativo: agente genérico (confirma antes de enviar).
+        if (n.matches(".*\\b(manda|mandar|envia|enviar) (uma )?mensagem\\b.*"))
+            return iniciarAgenteGenerico(original, null);
+        // "Abre X e faz Y": agente genérico dentro do aplicativo X.
+        Matcher mg = Pattern.compile("(?i)^(abre|abrir)(?: o| a)? (.+?) e (.+)$").matcher(original);
+        if (mg.find() && !normalizar(mg.group(2)).contains("site"))
+            return iniciarAgenteGenerico(original, mg.group(2).trim());
+
         // OPPA Wallet / dinheiro: sempre demonstração nesta versão.
         if (n.contains("oppa wallet") || n.contains("carteira") || n.contains("meu saldo")
                 || n.contains("transfer") || n.contains("fazer um pix") || n.contains("pagar")) {
@@ -2208,7 +2277,7 @@ public class MainActivity extends Activity {
             return "Aqui está a OPPA Wallet, ainda em demonstração: saldo simulado de mil duzentos e cinquenta reais, sem dinheiro real.";
         }
         // Novo e-mail / rascunho (nunca envia sozinho).
-        if (n.matches(".*\\b(novo e ?mail|criar e ?mail|escrever e ?mail|enviar e ?mail|mandar e ?mail|rascunho de e ?mail)\\b.*")) {
+        if (n.matches(".*\\b(novo e ?mail|criar e ?mail|escrever e ?mail|enviar e ?mail|mandar e ?mail|manda um e ?mail|envia um e ?mail|rascunho de e ?mail)\\b.*")) {
             String para = "";
             Matcher email = Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}").matcher(original);
             if (email.find()) para = email.group();
@@ -2230,8 +2299,10 @@ public class MainActivity extends Activity {
             if (campoEmailCorpo != null) campoEmailCorpo.setText(corpo == null ? "" : corpo);
             if (para.isEmpty())
                 return "Preenchi o rascunho nas Ferramentas. Falta o destinatário: escreva o e-mail "
-                        + "ou diga “novo e-mail para nome arroba exemplo ponto com”. Nada é enviado sem você revisar.";
-            return criarRascunhoEmail(para, assunto == null ? "" : assunto, corpo == null ? "" : corpo, atraso);
+                        + "ou diga “manda um e-mail para nome arroba exemplo ponto com assunto Olá mensagem Tudo bem”.";
+            // Autonomia de verdade: opera o Gmail e manda, com confirmações.
+            return confirmarEnvioEmailAutonomo(para,
+                    assunto == null ? "" : assunto, corpo == null ? "" : corpo);
         }
         // Buscar no Gmail / e-mails.
         String buscaEmail = null;
@@ -2266,6 +2337,543 @@ public class MainActivity extends Activity {
             return abrirAppPorNome(alvo, atraso);
         }
         return null;
+    }
+
+    // ------------------------------------------- autonomia real (agente)
+    // O Ludo opera outros aplicativos pelo servico de acessibilidade:
+    // le a tela, clica, digita e rola passo a passo, com registro,
+    // botao/notificacao para parar e confirmacao antes do sensivel.
+
+    private void atualizarStatusAutonomia() {
+        if (statusAutonomia == null) return;
+        boolean ligado = LudoAcessibilidadeService.ativo();
+        statusAutonomia.setText(ligado
+                ? "Autonomia: LIGADA. Posso operar aplicativos quando você pedir."
+                : "Autonomia: DESLIGADA. Ligue em Configurações > Acessibilidade > "
+                        + "“Ludo — autonomia” para eu mandar e-mail e operar aplicativos sozinho.");
+        statusAutonomia.setTextColor(ligado ? Color.rgb(120, 255, 170) : Color.rgb(255, 210, 120));
+    }
+
+    private String abrirConfigAcessibilidade() {
+        logEvento("abriu configuracoes de acessibilidade");
+        bolha.setText("Vou abrir as Configurações de Acessibilidade. Toque em "
+                + "“Ludo — autonomia”, ligue o interruptor e volte para cá.");
+        ui.postDelayed(() -> {
+            try { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
+            catch (Throwable t) { bolha.setText("Não consegui abrir as Configurações neste aparelho."); }
+        }, 1200);
+        return "Abrindo a Acessibilidade: ligue “Ludo — autonomia” e volte. "
+                + "Aí eu passo a operar os aplicativos por você.";
+    }
+
+    private void registrarPasso(String passo) {
+        passosTarefa.add(passo);
+        logEvento("tarefa: " + passo);
+        if (logTarefa != null) {
+            StringBuilder sb = new StringBuilder("Tarefa autônoma:\n");
+            for (String p : passosTarefa) sb.append("• ").append(p).append("\n");
+            logTarefa.setText(sb.toString().trim());
+        }
+        mostrarOuvido(passo);
+    }
+
+    private int iniciarTarefa(String descricao) {
+        tarefaCancelada = false;
+        tarefaAtiva = true;
+        int geracao = ++tarefaGeracao;
+        passosTarefa.clear();
+        definirEstado(Estado.EXECUTING);
+        registrarPasso("Começando: " + descricao);
+        notificacaoTarefa(descricao);
+        return geracao;
+    }
+
+    private void encerrarTarefa(int geracao, String mensagem, boolean sucesso) {
+        if (geracao != tarefaGeracao) return;
+        tarefaAtiva = false;
+        registrarPasso(mensagem);
+        cancelarNotificacaoTarefa();
+        definirEstado(sucesso ? Estado.SUCCESS : Estado.ERROR);
+        registrarConversa("\nLudo: " + mensagem);
+        responderFalando(mensagem);
+        atualizarStatusAutonomia();
+    }
+
+    private void pararTarefa(String motivo) {
+        if (!tarefaAtiva) {
+            if (logTarefa != null) logTarefa.setText("Nenhuma tarefa autônoma em andamento.");
+            return;
+        }
+        tarefaCancelada = true;
+        tarefaGeracao++;
+        tarefaAtiva = false;
+        registrarPasso("Tarefa interrompida: " + motivo + ".");
+        cancelarNotificacaoTarefa();
+        definirEstado(Estado.IDLE);
+        bolha.setText("Parei a tarefa, como você pediu. Nada mais será tocado.");
+    }
+
+    private boolean tarefaValida(int geracao) {
+        return tarefaAtiva && !tarefaCancelada && geracao == tarefaGeracao;
+    }
+
+    /** Espera e continua só se a tarefa não foi cancelada. */
+    private void aguardarPasso(int geracao, long ms, Runnable proximo) {
+        ui.postDelayed(() -> { if (tarefaValida(geracao)) proximo.run(); }, ms);
+    }
+
+    /** Repete uma tentativa até dar certo, acabar ou cancelarem. */
+    private void tentarAte(int geracao, int tentativas, long intervaloMs,
+                           java.util.function.BooleanSupplier tentativa,
+                           Runnable aoConseguir, Runnable aoFalhar) {
+        if (!tarefaValida(geracao)) return;
+        boolean ok = false;
+        try { ok = tentativa.getAsBoolean(); } catch (Throwable ignored) { }
+        if (ok) { aoConseguir.run(); return; }
+        if (tentativas <= 1) { aoFalhar.run(); return; }
+        aguardarPasso(geracao, intervaloMs,
+                () -> tentarAte(geracao, tentativas - 1, intervaloMs, tentativa, aoConseguir, aoFalhar));
+    }
+
+    private void notificacaoTarefa(String descricao) {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                            != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 44);
+            }
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            nm.createNotificationChannel(new NotificationChannel(
+                    "ludo_tarefas", "Tarefas do Ludo", NotificationManager.IMPORTANCE_LOW));
+            Intent parar = new Intent(this, MainActivity.class)
+                    .putExtra("parar_tarefa", true)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            PendingIntent pi = PendingIntent.getActivity(this, 7, parar,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            Notification n = new Notification.Builder(this, "ludo_tarefas")
+                    .setSmallIcon(android.R.drawable.ic_dialog_info)
+                    .setContentTitle("Ludo trabalhando: " + descricao)
+                    .setContentText("Toque aqui para parar a tarefa.")
+                    .setContentIntent(pi)
+                    .setOngoing(true)
+                    .build();
+            nm.notify(7, n);
+        } catch (Throwable ignored) { }
+    }
+
+    private void cancelarNotificacaoTarefa() {
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel(7);
+        } catch (Throwable ignored) { }
+    }
+
+    private void trazerLudoFrente() {
+        try {
+            Intent i = new Intent(this, MainActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                            | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+            startActivity(i);
+        } catch (Throwable ignored) { }
+    }
+
+    private LudoAcessibilidadeService servicoAutonomia() {
+        return LudoAcessibilidadeService.instancia();
+    }
+
+    private boolean pararSeTelaSensivel(int geracao) {
+        LudoAcessibilidadeService s = servicoAutonomia();
+        if (s != null && s.telaSensivel()) {
+            trazerLudoFrente();
+            encerrarTarefa(geracao, "Parei: a tela está pedindo senha, código ou pagamento. "
+                    + "Isso quem faz é você, por segurança.", false);
+            return true;
+        }
+        return false;
+    }
+
+    // ---- tarefa guiada: enviar e-mail pelo Gmail, com 2 confirmações ----
+    private String confirmarEnvioEmailAutonomo(String para, String assunto, String corpo) {
+        if (!LudoAcessibilidadeService.ativo()) {
+            abaSelecionada("Ferramentas");
+            atualizarStatusAutonomia();
+            return "Para eu mandar o e-mail sozinho, ligue minha autonomia em Ferramentas > "
+                    + "“Ativar autonomia (Acessibilidade)” e peça de novo. "
+                    + "Enquanto isso, deixo o rascunho preenchido para você.";
+        }
+        String resumo = "Vou operar o Gmail por você:\n\nPara: " + para
+                + "\nAssunto: " + (assunto.isEmpty() ? "(sem assunto)" : assunto)
+                + "\nMensagem: " + (corpo.isEmpty() ? "(vazia)" : corpo)
+                + "\n\nPreencho tudo e, antes de tocar em Enviar, peço sua confirmação final.";
+        new AlertDialog.Builder(this)
+                .setTitle("Mandar este e-mail?")
+                .setMessage(resumo)
+                .setPositiveButton("Sim, pode mandar", (d, w) -> enviarEmailAutonomo(para, assunto, corpo))
+                .setNegativeButton("Cancelar", null)
+                .show();
+        return "Confira o resumo do e-mail e confirme para eu mandar pelo Gmail.";
+    }
+
+    private void enviarEmailAutonomo(String para, String assunto, String corpo) {
+        final int g = iniciarTarefa("enviar e-mail para " + para);
+        registrarPasso("Abrindo o Gmail…");
+        String r = abrirPacote("com.google.android.gm", "Gmail", 0);
+        if (!r.startsWith("Abrindo")) {
+            encerrarTarefa(g, "Não encontrei o Gmail neste aparelho, então não mandei o e-mail.", false);
+            return;
+        }
+        aguardarPasso(g, 2800, () -> {
+            if (pararSeTelaSensivel(g)) return;
+            registrarPasso("Procurando o botão Escrever…");
+            tentarAte(g, 6, 1200,
+                    () -> servicoAutonomia() != null
+                            && servicoAutonomia().clicarPorTexto("Escrever", "Compose", "Novo e-mail"),
+                    () -> aguardarPasso(g, 1600, () -> preencherEmail(g, para, assunto, corpo)),
+                    () -> {
+                        // Talvez a tela de escrita já esteja aberta.
+                        LudoAcessibilidadeService s = servicoAutonomia();
+                        if (s != null && (s.telaContem("Para") || s.telaContem("Assunto")))
+                            preencherEmail(g, para, assunto, corpo);
+                        else {
+                            trazerLudoFrente();
+                            encerrarTarefa(g, "Abri o Gmail, mas não achei o botão Escrever. "
+                                    + "Não mandei nada; tente de novo com o Gmail na caixa de entrada.", false);
+                        }
+                    });
+        });
+    }
+
+    private void preencherEmail(int g, String para, String assunto, String corpo) {
+        if (!tarefaValida(g) || pararSeTelaSensivel(g)) return;
+        registrarPasso("Preenchendo o destinatário…");
+        tentarAte(g, 5, 1000,
+                () -> servicoAutonomia() != null && servicoAutonomia()
+                        .digitarEmCampo(para, "Para", "To", "Destinatários", "Destinatarios"),
+                () -> {
+                    LudoAcessibilidadeService s = servicoAutonomia();
+                    if (s != null) s.pressionarEnter();
+                    aguardarPasso(g, 900, () -> {
+                        registrarPasso("Preenchendo o assunto…");
+                        boolean okAssunto = assunto.isEmpty() || (servicoAutonomia() != null
+                                && servicoAutonomia().digitarEmCampo(assunto, "Assunto", "Subject"));
+                        if (!okAssunto) registrarPasso("Não achei o campo Assunto; sigo para a mensagem.");
+                        aguardarPasso(g, 700, () -> {
+                            registrarPasso("Escrevendo a mensagem…");
+                            boolean okCorpo = corpo.isEmpty() || (servicoAutonomia() != null
+                                    && servicoAutonomia().digitarEmCampo(corpo,
+                                            "Escrever e-mail", "Compose email", "Mensagem"));
+                            if (!okCorpo) {
+                                trazerLudoFrente();
+                                encerrarTarefa(g, "Preenchi parte do e-mail, mas não achei onde "
+                                        + "escrever a mensagem. Não enviei; o rascunho ficou no Gmail.", false);
+                                return;
+                            }
+                            aguardarPasso(g, 900, () -> confirmacaoFinalEmail(g, para, assunto, corpo));
+                        });
+                    });
+                },
+                () -> {
+                    trazerLudoFrente();
+                    encerrarTarefa(g, "Abri o Gmail, mas não achei o campo do destinatário. "
+                            + "Não enviei nada.", false);
+                });
+    }
+
+    private void confirmacaoFinalEmail(int g, String para, String assunto, String corpo) {
+        if (!tarefaValida(g)) return;
+        registrarPasso("E-mail preenchido. Pedindo sua confirmação final…");
+        trazerLudoFrente();
+        aguardarPasso(g, 900, () -> new AlertDialog.Builder(this)
+                .setTitle("Enviar agora?")
+                .setMessage("O e-mail está preenchido no Gmail:\n\nPara: " + para
+                        + "\nAssunto: " + (assunto.isEmpty() ? "(sem assunto)" : assunto)
+                        + "\nMensagem: " + (corpo.isEmpty() ? "(vazia)" : corpo)
+                        + "\n\nPosso tocar em Enviar?")
+                .setPositiveButton("Enviar", (d, w) -> tocarEnviarEmail(g, para))
+                .setNegativeButton("Não enviar", (d, w) -> encerrarTarefa(g,
+                        "Não enviei. O e-mail ficou preenchido como rascunho no Gmail.", false))
+                .setOnCancelListener(d -> encerrarTarefa(g,
+                        "Não enviei. O e-mail ficou preenchido como rascunho no Gmail.", false))
+                .show());
+    }
+
+    private void tocarEnviarEmail(int g, String para) {
+        if (!tarefaValida(g)) return;
+        registrarPasso("Voltando ao Gmail para enviar…");
+        abrirPacote("com.google.android.gm", "Gmail", 0);
+        aguardarPasso(g, 2000, () -> {
+            if (pararSeTelaSensivel(g)) return;
+            tentarAte(g, 5, 1100,
+                    () -> servicoAutonomia() != null
+                            && servicoAutonomia().clicarPorTexto("Enviar", "Send"),
+                    () -> aguardarPasso(g, 2200, () -> {
+                        trazerLudoFrente();
+                        encerrarTarefa(g, "Pronto! Toquei em Enviar no Gmail: e-mail para "
+                                + para + " a caminho.", true);
+                    }),
+                    () -> {
+                        trazerLudoFrente();
+                        encerrarTarefa(g, "Voltei ao Gmail, mas não achei o botão Enviar. "
+                                + "Confira a tela: o e-mail pode estar pronto para você enviar.", false);
+                    });
+        });
+    }
+
+    // ---- tarefa guiada: pesquisar no YouTube operando o aplicativo ----
+    private String pesquisarYouTubeAutonomo(String consulta) {
+        if (!LudoAcessibilidadeService.ativo()) {
+            abaSelecionada("Ferramentas");
+            return "Para eu pesquisar dentro do YouTube sozinho, ligue minha autonomia em "
+                    + "Ferramentas > “Ativar autonomia (Acessibilidade)”.";
+        }
+        final int g = iniciarTarefa("pesquisar no YouTube: " + consulta);
+        registrarPasso("Abrindo o YouTube…");
+        String r = abrirPacote("com.google.android.youtube", "YouTube", 0);
+        if (!r.startsWith("Abrindo")) {
+            encerrarTarefa(g, "Não encontrei o YouTube neste aparelho.", false);
+            return r;
+        }
+        aguardarPasso(g, 3000, () -> {
+            if (pararSeTelaSensivel(g)) return;
+            registrarPasso("Tocando na lupa de pesquisa…");
+            tentarAte(g, 5, 1200,
+                    () -> servicoAutonomia() != null
+                            && servicoAutonomia().clicarPorTexto("Pesquisar", "Search"),
+                    () -> aguardarPasso(g, 1300, () -> {
+                        registrarPasso("Digitando “" + consulta + "”…");
+                        boolean ok = servicoAutonomia() != null && servicoAutonomia()
+                                .digitarEmCampo(consulta, "Pesquisar no YouTube", "Pesquisar", "Search");
+                        if (ok && servicoAutonomia() != null) servicoAutonomia().pressionarEnter();
+                        aguardarPasso(g, 1800, () -> encerrarTarefa(g, ok
+                                ? "Pesquisei “" + consulta + "” no YouTube para você."
+                                : "Abri o YouTube, mas não consegui digitar a pesquisa.", ok));
+                    }),
+                    () -> encerrarTarefa(g, "Abri o YouTube, mas não achei a lupa de pesquisa.", false));
+        });
+        return "Deixa comigo: vou abrir o YouTube e pesquisar “" + consulta + "”.";
+    }
+
+    // ---- agente genérico: Gemini decide um passo por vez ----
+    private boolean alvoSensivel(String alvo) {
+        String n = normalizar(alvo == null ? "" : alvo);
+        return n.contains("enviar") || n.contains("pagar") || n.contains("comprar")
+                || n.contains("excluir") || n.contains("apagar") || n.contains("transferir")
+                || n.contains("confirmar") || n.contains("assinar") || n.contains("senha");
+    }
+
+    private String iniciarAgenteGenerico(String objetivo, String appAlvo) {
+        if (!LudoAcessibilidadeService.ativo()) {
+            abaSelecionada("Ferramentas");
+            return "Para operar aplicativos sozinho, ligue minha autonomia em Ferramentas > "
+                    + "“Ativar autonomia (Acessibilidade)” e peça de novo.";
+        }
+        if (chaveGemini().isEmpty())
+            return "Para tarefas livres em aplicativos eu preciso do meu cérebro: cole a chave "
+                    + "do Gemini no Perfil. Tarefas prontas, como mandar e-mail e pesquisar no "
+                    + "YouTube, funcionam sem ele.";
+        final int g = iniciarTarefa(objetivo);
+        if (appAlvo != null && !appAlvo.trim().isEmpty()) {
+            registrarPasso("Abrindo " + appAlvo + "…");
+            String r = abrirAppPorNome(appAlvo, 0);
+            if (!r.startsWith("Abrindo")) {
+                encerrarTarefa(g, r, false);
+                return r;
+            }
+            aguardarPasso(g, 3000, () -> passoAgente(g, objetivo, 1, 8));
+        } else {
+            aguardarPasso(g, 600, () -> passoAgente(g, objetivo, 1, 8));
+        }
+        return "Deixa comigo: vou fazer isso passo a passo e te conto o resultado. "
+                + "Para parar, toque na notificação da tarefa ou em Parar tarefa nas Ferramentas.";
+    }
+
+    private void passoAgente(int g, String objetivo, int passo, int maxPassos) {
+        if (!tarefaValida(g)) return;
+        if (passo > maxPassos) {
+            trazerLudoFrente();
+            encerrarTarefa(g, "Fiz " + maxPassos + " passos e parei para não ficar preso. "
+                    + "Confira a tela e me diga como continuar.", false);
+            return;
+        }
+        if (pararSeTelaSensivel(g)) return;
+        LudoAcessibilidadeService s = servicoAutonomia();
+        if (s == null) {
+            encerrarTarefa(g, "Minha autonomia foi desligada no meio da tarefa. Parei por aqui.", false);
+            return;
+        }
+        String tela = s.resumoTela();
+        if (tela.length() > 3500) tela = tela.substring(0, 3500);
+        registrarPasso("Passo " + passo + ": lendo a tela e decidindo…");
+        final String prompt = "Objetivo do usuário: " + objetivo + "\n"
+                + "Passo atual: " + passo + " de no máximo " + maxPassos + ".\n"
+                + "Tela atual do celular:\n" + tela + "\n"
+                + "Decida UMA próxima ação. Responda SOMENTE com JSON válido, sem markdown, "
+                + "neste formato: {\"acao\":\"clicar|digitar|rolar|voltar|concluir|parar\","
+                + "\"alvo\":\"texto ou descrição exata do elemento (para clicar/digitar)\","
+                + "\"texto\":\"texto para digitar, se for o caso\","
+                + "\"motivo\":\"frase curta em português explicando\"}. "
+                + "Regras: nunca peça nem digite senhas, códigos ou dados de pagamento; "
+                + "se a tela pedir isso, use acao parar. Não clique em enviar, pagar, comprar, "
+                + "excluir ou confirmar sem necessidade absoluta — se for indispensável, ainda assim "
+                + "indique a ação e o usuário confirmará. Se o objetivo já foi alcançado, use concluir. "
+                + "Se estiver preso ou a tela não ajudar, use parar.";
+        new Thread(() -> {
+            String resposta = null;
+            String erro = null;
+            try { resposta = perguntarGeminiAgente(prompt); }
+            catch (Exception e) { erro = mensagemErroRede(e); }
+            final String respFinal = resposta;
+            final String erroFinal = erro;
+            ui.post(() -> {
+                if (!tarefaValida(g)) return;
+                if (respFinal == null) {
+                    trazerLudoFrente();
+                    encerrarTarefa(g, "Meu cérebro falhou no meio da tarefa (" + erroFinal
+                            + "). Parei sem tocar em mais nada.", false);
+                    return;
+                }
+                executarPassoAgente(g, objetivo, passo, maxPassos, respFinal);
+            });
+        }).start();
+    }
+
+    private void executarPassoAgente(int g, String objetivo, int passo, int maxPassos, String jsonBruto) {
+        JSONObject decisao;
+        try {
+            int ini = jsonBruto.indexOf('{');
+            int fim = jsonBruto.lastIndexOf('}');
+            if (ini < 0 || fim <= ini) throw new Exception("sem json");
+            decisao = new JSONObject(jsonBruto.substring(ini, fim + 1));
+        } catch (Exception e) {
+            trazerLudoFrente();
+            encerrarTarefa(g, "Não entendi a decisão do meu cérebro e parei por segurança.", false);
+            return;
+        }
+        String acao = decisao.optString("acao", "parar").trim().toLowerCase(Locale.ROOT);
+        String alvo = decisao.optString("alvo", "").trim();
+        String texto = decisao.optString("texto", "");
+        String motivo = decisao.optString("motivo", "").trim();
+        LudoAcessibilidadeService s = servicoAutonomia();
+        if (s == null) {
+            encerrarTarefa(g, "Minha autonomia foi desligada no meio da tarefa. Parei por aqui.", false);
+            return;
+        }
+        switch (acao) {
+            case "concluir":
+                trazerLudoFrente();
+                encerrarTarefa(g, motivo.isEmpty() ? "Pronto! Tarefa concluída." : motivo, true);
+                break;
+            case "parar":
+                trazerLudoFrente();
+                encerrarTarefa(g, motivo.isEmpty()
+                        ? "Parei a tarefa e não toquei em mais nada." : motivo, false);
+                break;
+            case "rolar":
+                registrarPasso("Rolando a tela…");
+                s.rolar(true);
+                aguardarPasso(g, 1400, () -> passoAgente(g, objetivo, passo + 1, maxPassos));
+                break;
+            case "voltar":
+                registrarPasso("Voltando…");
+                s.voltar();
+                aguardarPasso(g, 1400, () -> passoAgente(g, objetivo, passo + 1, maxPassos));
+                break;
+            case "digitar":
+                if (texto.isEmpty() || alvoSensivel(alvo) || normalizar(texto).contains("senha")) {
+                    trazerLudoFrente();
+                    encerrarTarefa(g, "Parei: não digito senhas nem dados sensíveis.", false);
+                    break;
+                }
+                registrarPasso("Digitando em “" + alvo + "”…");
+                boolean digitou = s.digitarEmCampo(texto, alvo);
+                if (digitou) s.pressionarEnter();
+                aguardarPasso(g, 1600, () -> passoAgente(g, objetivo, passo + 1, maxPassos));
+                break;
+            case "clicar":
+            default:
+                if (alvo.isEmpty()) {
+                    trazerLudoFrente();
+                    encerrarTarefa(g, "Meu cérebro não indicou onde tocar; parei por segurança.", false);
+                    break;
+                }
+                if (alvoSensivel(alvo)) {
+                    registrarPasso("Ação sensível (“" + alvo + "”): pedindo sua confirmação…");
+                    trazerLudoFrente();
+                    aguardarPasso(g, 900, () -> new AlertDialog.Builder(this)
+                            .setTitle("Confirmar ação?")
+                            .setMessage("Para continuar a tarefa, preciso tocar em “" + alvo + "”"
+                                    + (motivo.isEmpty() ? "." : ".\n\nMotivo: " + motivo)
+                                    + "\n\nPosso tocar?")
+                            .setPositiveButton("Pode tocar", (d, w) -> {
+                                registrarPasso("Você confirmou. Tocando em “" + alvo + "”…");
+                                LudoAcessibilidadeService s2 = servicoAutonomia();
+                                if (s2 != null) s2.clicarPorTexto(alvo);
+                                aguardarPasso(g, 1800,
+                                        () -> passoAgente(g, objetivo, passo + 1, maxPassos));
+                            })
+                            .setNegativeButton("Não", (d, w) -> encerrarTarefa(g,
+                                    "Você não confirmou, então parei sem tocar em “" + alvo + "”.", false))
+                            .setOnCancelListener(d -> encerrarTarefa(g,
+                                    "Parei sem tocar em “" + alvo + "”.", false))
+                            .show());
+                    break;
+                }
+                registrarPasso("Tocando em “" + alvo + "”…");
+                boolean clicou = s.clicarPorTexto(alvo);
+                if (!clicou) registrarPasso("Não achei “" + alvo + "” na tela; vou reler e tentar outro caminho.");
+                aguardarPasso(g, 1800, () -> passoAgente(g, objetivo, passo + 1, maxPassos));
+                break;
+        }
+    }
+
+    /** Gemini em modo agente: JSON puro, sem histórico nem personalidade falada. */
+    private String perguntarGeminiAgente(String prompt) throws Exception {
+        String chave = chaveGemini();
+        if (chave.isEmpty()) throw new Exception("sem chave do Gemini no Perfil");
+        JSONObject corpo = new JSONObject();
+        JSONObject sistema = new JSONObject();
+        sistema.put("parts", new JSONArray().put(new JSONObject().put("text",
+                "Você é o cérebro agente do Ludo, assistente pessoal da OPPA. "
+                        + "Você opera aplicativos Android passo a passo a partir do resumo da tela. "
+                        + "Responda somente JSON válido no formato pedido, sem markdown. "
+                        + "Segurança primeiro: nada de senhas, códigos, pagamentos ou exclusões.")));
+        corpo.put("systemInstruction", sistema);
+        corpo.put("contents", new JSONArray().put(new JSONObject().put("role", "user")
+                .put("parts", new JSONArray().put(new JSONObject().put("text", prompt)))));
+        corpo.put("generationConfig", new JSONObject()
+                .put("temperature", 0.1).put("maxOutputTokens", 300));
+        HttpURLConnection conn = (HttpURLConnection) new URL(
+                "https://generativelanguage.googleapis.com/v1beta/models/"
+                        + "gemini-3.5-flash-lite:generateContent").openConnection();
+        conn.setConnectTimeout(10000);
+        conn.setReadTimeout(60000);
+        conn.setRequestMethod("POST");
+        conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+        conn.setRequestProperty("x-goog-api-key", chave);
+        conn.setDoOutput(true);
+        try (OutputStream out = conn.getOutputStream()) {
+            out.write(corpo.toString().getBytes(StandardCharsets.UTF_8));
+        }
+        int codigo = conn.getResponseCode();
+        if (codigo < 200 || codigo >= 300) {
+            try { lerTudo(conn.getErrorStream()); } catch (Exception ignored) { }
+            throw new Exception("Gemini respondeu HTTP " + codigo);
+        }
+        JSONObject json = new JSONObject(lerTudo(conn.getInputStream()));
+        JSONArray candidatos = json.optJSONArray("candidates");
+        StringBuilder texto = new StringBuilder();
+        if (candidatos != null && candidatos.length() > 0
+                && candidatos.optJSONObject(0) != null) {
+            JSONObject conteudo = candidatos.optJSONObject(0).optJSONObject("content");
+            JSONArray partes = conteudo == null ? null : conteudo.optJSONArray("parts");
+            if (partes != null)
+                for (int i = 0; i < partes.length(); i++) {
+                    JSONObject parte = partes.optJSONObject(i);
+                    if (parte != null) texto.append(parte.optString("text", ""));
+                }
+        }
+        return texto.toString().trim();
     }
 
     // ---------------------------------------------------------------- memória
@@ -2311,9 +2919,10 @@ public class MainActivity extends Activity {
         }
         if (n.contains(" o que voce faz ") || n.contains(" ajuda ") || n.contains(" me ajuda ")
                 || n.contains(" seus comandos ")) {
-            return "Eu converso por voz, abro aplicativos como WhatsApp e YouTube, pesquiso na web, "
-                    + "preparo e-mails para você revisar, lembro como você quer ser chamado e, "
-                    + "com meu cérebro conectado, respondo perguntas. É só dizer Ludo e falar comigo!";
+            return "Eu converso por voz, abro aplicativos, pesquiso na web e, com a autonomia "
+                    + "ligada nas Ferramentas, opero os aplicativos por você: mando e-mail pelo Gmail, "
+                    + "pesquiso dentro do YouTube e faço tarefas passo a passo, sempre confirmando "
+                    + "antes do sensível. É só dizer Ludo e falar comigo!";
         }
         if (n.contains(" quem e voce ") || n.contains(" seu nome ")) {
             return "Eu sou o Ludo, seu assistente pessoal, desenvolvido pela OPPA.";

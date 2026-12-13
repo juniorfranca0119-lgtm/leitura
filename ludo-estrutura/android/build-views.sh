@@ -20,7 +20,7 @@ if [ "$MODO" = "minimo" ]; then
 else
   SRC=$APP/java/br/com/oppa/MainActivity.java
   SAIDA=$HOME/workspace/ludo.apk
-  VCODE=15; VNAME=0.4.0
+  VCODE=19; VNAME=0.7.0
 fi
 
 # 1) Recursos do app (sem recursos de biblioteca: nao ha biblioteca)
@@ -55,8 +55,12 @@ grep -E "ludo_personagem|ic_launcher" $W/gen/br/com/oppa/R.java | head -4
 $BT/aapt dump resources $W/base.apk | grep -E "drawable/ludo_personagem:|mipmap/ic_launcher:" | head -2
 
 # 3) Compila R.java + MainActivity.java contra android.jar
+FONTES="$SRC"
+if [ "$MODO" != "minimo" ]; then
+  FONTES="$FONTES $APP/java/br/com/oppa/LudoAcessibilidadeService.java"
+fi
 javac -encoding UTF-8 -source 17 -target 17 -cp $SDK/platforms/android-35/android.jar:$W/vosk-aar/classes.jar:$W/jna-aar/classes.jar \
-  -d $W/classes $W/gen/br/com/oppa/R.java "$SRC"
+  -d $W/classes $W/gen/br/com/oppa/R.java $FONTES
 echo "JAVAC OK"; ls $W/classes/br/com/oppa/
 
 # 4) Dex: somente as classes do app

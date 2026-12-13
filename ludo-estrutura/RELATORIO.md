@@ -679,3 +679,37 @@ preservados. APK 0.6.0 (versionCode 18), 40.987.585 bytes, SHA-256
 assinatura v2/v3 verificada (mesma chave, instala por cima), dex com
 executarAcaoAutonomia/montarFerramentas/montarWallet, sem AndroidX.
 Não testado em aparelho neste ambiente.
+
+## 0.7.0 — autonomia real: agente de acessibilidade
+Senhor Jun pediu autonomia de verdade (mandar e-mail e operar aplicativos
+sozinho, não só abrir). Novo `LudoAcessibilidadeService`
+(AccessibilityService próprio, config `res/xml/ludo_acessibilidade.xml`,
+canRetrieveWindowContent + gestos, declarado no manifesto com
+BIND_ACCESSIBILITY_SERVICE): lê a árvore da tela (textos, descrições,
+clicáveis, editáveis — senhas sempre mascaradas/recusadas), clica por
+texto/descrição (ACTION_CLICK com reserva de gesto), digita em campo
+(ACTION_SET_TEXT com reserva de colar), Enter, rola e volta. Aba
+Ferramentas ganhou seção Autonomia: status ligado/desligado, botão que
+abre Configurações de Acessibilidade com orientação, botão Parar tarefa,
+registro de passos na tela e exemplos de comandos. Tarefas guiadas:
+(a) "manda um e-mail para X assunto Y mensagem Z" — resumo e confirmação
+inicial, abre o Gmail, toca Escrever, preenche destinatário/assunto/
+mensagem com tentativas, volta ao Ludo para confirmação final e só então
+toca Enviar; (b) "abre o YouTube e pesquisa ..." operando a busca do app;
+(c) agente genérico ("abre X e faz Y", "manda uma mensagem ..."): Gemini
+decide um passo por vez a partir do resumo mascarado da tela (JSON
+clicar/digitar/rolar/voltar/concluir/parar, máx. 8 passos). Segurança:
+confirmação obrigatória antes de enviar/pagar/comprar/excluir/confirmar;
+para diante de tela de senha/PIN/código/pagamento; nunca lê nem digita
+senhas; notificação da tarefa com toque para parar + comando "parar
+tarefa". Voz interna, Vosk, cérebro Gemini, visual e Wallet demonstração
+preservados. APK 0.7.0 (versionCode 19), 41.008.142 bytes, SHA-256
+51a428ed93dc489a10fd535338d821318bdc70fc151c76f83b3114957d7cfd67,
+assinatura v2/v3 verificada (mesmo certificado 5aa340b5…d597dcc, instala
+por cima da 0.6.0), manifesto com serviço de acessibilidade conferido no
+APK, dex com LudoAcessibilidadeService e sem AndroidX, Vosk incluído.
+Não testado em aparelho neste ambiente — roteiro: instalar por cima,
+Ferramentas > Ativar autonomia, ligar "Ludo — autonomia" na
+Acessibilidade, voltar e pedir "manda um e-mail para [seu e-mail]
+assunto Teste mensagem Olá, é o Ludo!", confirmando no resumo e na
+confirmação final.

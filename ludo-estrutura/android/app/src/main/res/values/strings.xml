@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="acessibilidade_rotulo">Ludo — autonomia</string>
+    <string name="acessibilidade_descricao">Permite ao Ludo, somente quando você pede e confirma, ler a tela do aplicativo aberto e tocar/digitar por você — por exemplo, escrever e enviar um e-mail no Gmail. O Ludo nunca lê nem digita senhas e para diante de telas de senha ou pagamento. Você pode desativar aqui a qualquer momento.</string>
+</resources>
