@@ -133,7 +133,11 @@ public class MainActivity extends Activity {
     private ArrayList<IconeView> navIcones;
     private ArrayList<TextView> navRotulos;
     private ArrayList<LinearLayout> navItens;
+    private LinearLayout painelHome;
+    private LinearLayout painelConversar;
     private LinearLayout painelConfig;
+    private TextView statusLinha;
+    private ScrollView scrollPrincipal;
     private LinearLayout painelFerramentas;
     private LinearLayout painelWallet;
     private EditText campoApp;
@@ -211,7 +215,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         prefs = getSharedPreferences("ludo", MODE_PRIVATE);
-        logEvento("app abriu (0.8.3); reconhecedor disponivel="
+        logEvento("app abriu (0.8.4); reconhecedor disponivel="
                 + SpeechRecognizer.isRecognitionAvailable(this)
                 + "; microfone=" + (temPermissaoMic() ? "liberado" : "bloqueado"));
         conversaId = prefs.getInt("conversation_id", -1);
@@ -338,6 +342,7 @@ public class MainActivity extends Activity {
         tela.setBackground(new FundoDrawable());
 
         ScrollView scroll = new ScrollView(this);
+        scrollPrincipal = scroll;
         scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -363,14 +368,14 @@ public class MainActivity extends Activity {
         marca.setLetterSpacing(0.06f);
         marca.setIncludeFontPadding(false);
         titulos.addView(marca);
-        TextView subtitulo = texto("Ludo — Seu Assistente Pessoal Inteligente · v0.8.3", 12.5f, COR_SUAVE, false);
+        TextView subtitulo = texto("Ludo — Seu Assistente Pessoal Inteligente · v0.8.4", 12.5f, COR_SUAVE, false);
         subtitulo.setIncludeFontPadding(false);
         titulos.addView(subtitulo);
         topo.addView(titulos, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         IconeView engrenagem = new IconeView(this, "engrenagem", COR_NEON);
         engrenagem.setBackground(fundo(Color.argb(70, 0, 70, 140), 24, COR_NEON2));
         engrenagem.setContentDescription("Configurações");
-        engrenagem.setOnClickListener(v -> alternarConfig());
+        engrenagem.setOnClickListener(v -> abaSelecionada("Perfil"));
         topo.addView(engrenagem, new LinearLayout.LayoutParams(dp(48), dp(48)));
         raiz.addView(topo);
 
@@ -385,6 +390,13 @@ public class MainActivity extends Activity {
         bolhaLp.leftMargin = dp(58);
         bolhaLp.rightMargin = dp(4);
         raiz.addView(bolha, bolhaLp);
+
+        // Home limpa (v0.8.4): palco 3D, estado/onda, microfone grande e
+        // campo de texto discreto. Diagnostico, atalhos e historico vivem
+        // nas abas Perfil/Ferramentas/Conversar.
+        painelHome = new LinearLayout(this);
+        painelHome.setOrientation(LinearLayout.VERTICAL);
+        raiz.addView(painelHome);
 
         // Palco holográfico: personagem transparente, brilho, anéis e pedestal
         palco = new PalcoView(this);
@@ -406,18 +418,18 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams palcoLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, alturaPalco);
         palcoLp.topMargin = dp(-4);
-        raiz.addView(palcoBox, palcoLp);
+        painelHome.addView(palcoBox, palcoLp);
 
         estadoTxt = texto("Toque no microfone e fale", 15, COR_NEON, true);
         estadoTxt.setGravity(Gravity.CENTER);
         estadoTxt.setIncludeFontPadding(false);
-        raiz.addView(estadoTxt);
+        painelHome.addView(estadoTxt);
 
         onda = new OndaView(this);
         LinearLayout.LayoutParams ondaLp = new LinearLayout.LayoutParams(dp(190), dp(26));
         ondaLp.gravity = Gravity.CENTER_HORIZONTAL;
         ondaLp.topMargin = dp(2);
-        raiz.addView(onda, ondaLp);
+        painelHome.addView(onda, ondaLp);
 
         ouvidoTxt = texto("", 13, COR_SUAVE, false);
         ouvidoTxt.setGravity(Gravity.CENTER);
@@ -425,74 +437,38 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams ouvidoLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         ouvidoLp.topMargin = dp(2);
-        raiz.addView(ouvidoTxt, ouvidoLp);
+        painelHome.addView(ouvidoTxt, ouvidoLp);
 
-        // Diagnóstico GRANDE e simples: três linhas com ícones
-        LinearLayout diagPainel = new LinearLayout(this);
-        diagPainel.setOrientation(LinearLayout.VERTICAL);
-        diagPainel.setBackground(fundo(Color.argb(90, 8, 24, 60), 16, Color.argb(120, 0, 170, 255)));
-        diagPainel.setPadding(dp(12), dp(7), dp(12), dp(7));
-        LinearLayout.LayoutParams diagLp = new LinearLayout.LayoutParams(
+        // Linha de status discreta (diagnostico completo fica no Perfil)
+        statusLinha = texto("", 12, COR_SUAVE, false);
+        statusLinha.setGravity(Gravity.CENTER);
+        statusLinha.setIncludeFontPadding(false);
+        LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        diagLp.topMargin = dp(8);
-        diagMic = texto("", 14, COR_TEXTO, true);
-        diagOuvindo = texto("", 14, COR_TEXTO, true);
-        diagVoz = texto("", 14, COR_TEXTO, true);
-        diag3d = texto("", 14, COR_TEXTO, true);
-        for (TextView linhaDiag : new TextView[]{diagMic, diagOuvindo, diagVoz, diag3d}) {
-            linhaDiag.setLineSpacing(0, 1.15f);
-            linhaDiag.setPadding(0, dp(2), 0, dp(2));
-            diagPainel.addView(linhaDiag);
-        }
-        TextView avisoVolume = texto("Sem som ao falar? Confira o volume de mídia (botões de volume).", 11.5f, COR_SUAVE, false);
-        diagPainel.addView(avisoVolume);
-        raiz.addView(diagPainel, diagLp);
+        statusLp.topMargin = dp(6);
+        painelHome.addView(statusLinha, statusLp);
 
-        LinearLayout botoesVoz = linha();
-        Button testarVoz = botao("Testar voz", 13);
-        testarVoz.setOnClickListener(v -> testarVoz());
-        Button ouvirAgora = botao("Ouvir agora", 13);
-        ouvirAgora.setOnClickListener(v -> toqueMicrofone());
-        Button vozCelular = botao("Voz do celular", 13);
-        vozCelular.setOnClickListener(v -> { logEvento("botao Voz do celular"); abrirVozDoSistema(); });
-        LinearLayout.LayoutParams bvLp = new LinearLayout.LayoutParams(0, dp(54), 1f);
-        bvLp.setMargins(dp(3), dp(8), dp(3), 0);
-        botoesVoz.addView(testarVoz, bvLp);
-        LinearLayout.LayoutParams bvLp2 = new LinearLayout.LayoutParams(0, dp(54), 1f);
-        bvLp2.setMargins(dp(3), dp(8), dp(3), 0);
-        botoesVoz.addView(ouvirAgora, bvLp2);
-        LinearLayout.LayoutParams bvLp3 = new LinearLayout.LayoutParams(0, dp(54), 1f);
-        bvLp3.setMargins(dp(3), dp(8), dp(3), 0);
-        botoesVoz.addView(vozCelular, bvLp3);
-        raiz.addView(botoesVoz);
-        Button permissoes = botao("Configurações do app (liberar microfone)", 13);
-        permissoes.setOnClickListener(v -> abrirConfiguracoesApp());
-        LinearLayout.LayoutParams permLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
-        permLp.topMargin = dp(6);
-        raiz.addView(permissoes, permLp);
+        // Microfone grande desenhado em Canvas
+        botaoMic = new MicView(this);
+        botaoMic.setContentDescription("Microfone — diga Ludo");
+        LinearLayout.LayoutParams micLp = new LinearLayout.LayoutParams(dp(84), dp(84));
+        micLp.gravity = Gravity.CENTER_HORIZONTAL;
+        micLp.topMargin = dp(12);
+        botaoMic.setOnClickListener(v -> toqueMicrofone());
+        painelHome.addView(botaoMic, micLp);
+        TextView diga = texto("Toque no microfone e fale", 18, COR_NEON, true);
+        diga.setGravity(Gravity.CENTER);
+        diga.setIncludeFontPadding(false);
+        painelHome.addView(diga);
 
-        // Conversar por texto: sempre acessível, funciona sem voz
-        TextView rotuloTexto = texto("Conversar por texto", 15, COR_NEON, true);
-        LinearLayout.LayoutParams rotLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rotLp.topMargin = dp(12);
-        raiz.addView(rotuloTexto, rotLp);
-        conversa = texto("", 14, COR_SUAVE, false);
-        conversa.setBackground(fundo(Color.argb(105, 8, 24, 60), 18, Color.argb(110, 0, 150, 255)));
-        conversa.setPadding(dp(14), dp(11), dp(14), dp(11));
-        conversa.setVisibility(View.GONE); // so aparece quando ha conversa
-        LinearLayout.LayoutParams convLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        convLp.topMargin = dp(12);
-        raiz.addView(conversa, convLp);
 
         LinearLayout envio = linha();
         LinearLayout.LayoutParams envioLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        envioLp.topMargin = dp(8);
+        envioLp.topMargin = dp(14);
         envio.setLayoutParams(envioLp);
         campoTexto = new EditText(this);
-        campoTexto.setHint("Escreva: Ludo, que horas são…");
+        campoTexto.setHint("Escrever para o Ludo…");
         campoTexto.setHintTextColor(COR_SUAVE);
         campoTexto.setTextColor(COR_TEXTO);
         campoTexto.setTextSize(15);
@@ -516,102 +492,12 @@ public class MainActivity extends Activity {
             if (!msg.isEmpty()) { campoTexto.setText(""); processarMensagem(msg); }
         });
         envio.addView(enviar, new LinearLayout.LayoutParams(dp(92), dp(48)));
-        raiz.addView(envio);
+        painelHome.addView(envio);
 
 
-        // Ações rápidas alinhadas, ícones desenhados (sem emoji)
-        LinearLayout acoes = linha();
-        String[][] itens = {{"Navegar\nna Web", "web", "globo"},
-                {"Abrir\nAplicativos", "apps", "grade"},
-                {"E-mails", "email", "chat"},
-                {"OPPA\nWallet", "wallet", "foguete"}};
-        for (String[] item : itens) {
-            LinearLayout pilula = new LinearLayout(this);
-            pilula.setOrientation(LinearLayout.VERTICAL);
-            pilula.setGravity(Gravity.CENTER);
-            pilula.setBackground(fundo(Color.argb(105, 8, 28, 70), 18, Color.argb(150, 0, 170, 255)));
-            pilula.setPadding(dp(4), dp(7), dp(4), dp(7));
-            pilula.addView(new IconeView(this, item[2], COR_NEON),
-                    new LinearLayout.LayoutParams(dp(23), dp(23)));
-            TextView rotulo = texto(item[0], 10.5f, COR_TEXTO, false);
-            rotulo.setGravity(Gravity.CENTER);
-            rotulo.setLineSpacing(0, 1.05f);
-            rotulo.setIncludeFontPadding(false);
-            pilula.addView(rotulo);
-            final String acao = item[1];
-            pilula.setOnClickListener(v -> acaoRapida(acao));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(66), 1f);
-            lp.setMargins(dp(3), dp(8), dp(3), 0);
-            acoes.addView(pilula, lp);
-        }
-        raiz.addView(acoes);
-
-        // Microfone grande desenhado em Canvas
-        botaoMic = new MicView(this);
-        botaoMic.setContentDescription("Microfone — diga Ludo");
-        LinearLayout.LayoutParams micLp = new LinearLayout.LayoutParams(dp(84), dp(84));
-        micLp.gravity = Gravity.CENTER_HORIZONTAL;
-        micLp.topMargin = dp(12);
-        botaoMic.setOnClickListener(v -> toqueMicrofone());
-        raiz.addView(botaoMic, micLp);
-        TextView diga = texto("Toque no microfone e fale", 18, COR_NEON, true);
-        diga.setGravity(Gravity.CENTER);
-        diga.setIncludeFontPadding(false);
-        raiz.addView(diga);
-
-        // Interruptores estilizados num painel discreto
-        LinearLayout painelToggles = new LinearLayout(this);
-        painelToggles.setOrientation(LinearLayout.VERTICAL);
-        painelToggles.setBackground(fundo(Color.argb(80, 8, 24, 60), 18, Color.argb(90, 0, 150, 255)));
-        painelToggles.setPadding(dp(16), dp(6), dp(12), dp(6));
-        // 0.3.6: escuta automatica DESLIGADA por padrao (chave nova: quem
-        // tinha ligado na versao anterior comeca desligado). O modo
-        // principal e tocar no microfone grande para falar.
-        escutaLudo = interruptor("Ativar falando “Ludo”",
-                prefs.getBoolean("escuta_ludo_optin", false));
-        escutaLudo.setOnCheckedChangeListener((v, ligado) -> {
-            prefs.edit().putBoolean("escuta_ludo_optin", ligado).apply();
-            if (ligado) {
-                voskFalhou = false;
-                errosSeguidos = 0;
-                falhasPersistentes = 0;
-                if (!prefs.getBoolean("ativacao_explicada", false)) {
-                    prefs.edit().putBoolean("ativacao_explicada", true).apply();
-                    bolha.setText("Ativação ligada: é só dizer “Ludo!” que eu respondo "
-                            + "e já escuto seu comando — o toque no microfone continua valendo.");
-                } else {
-                    bolha.setText("Ativação ligada. Diga “Ludo!” para me chamar.");
-                }
-                mostrarOuvido("Aguardando você dizer “Ludo”…");
-                if (!temPermissaoMic()) {
-                    requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
-                } else {
-                    agendarReinicio(600);
-                }
-            } else {
-                sessaoMic = false; aguardandoComando = false; abrirSistemaAposFala = false;
-                cancelarReinicio(); pararEscuta(); destruirReconhecedor(); restaurarApitos();
-                definirEstado(Estado.IDLE);
-                mostrarOuvido("Toque no microfone e fale.");
-            }
-        });
-        conversaContinua = interruptor("Conversa contínua (sem repetir Ludo)",
-                prefs.getBoolean("continua_optin", false));
-        conversaContinua.setOnCheckedChangeListener((v, ligado) ->
-                prefs.edit().putBoolean("continua_optin", ligado).apply());
-        TextView avisoEscuta = texto("Toque no microfone grande e fale — esse modo sempre funciona. "
-                + "“Ativar falando Ludo” escuta offline no aparelho (Vosk pt), sem internet nem apitos.",
-                12.5f, COR_SUAVE, false);
-        avisoEscuta.setLineSpacing(0, 1.15f);
-        avisoEscuta.setPadding(0, dp(4), 0, dp(6));
-        painelToggles.addView(escutaLudo);
-        painelToggles.addView(conversaContinua);
-        painelToggles.addView(avisoEscuta);
-        LinearLayout.LayoutParams togglesLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        togglesLp.topMargin = dp(12);
-        raiz.addView(painelToggles, togglesLp);
-
+        painelConversar = montarConversar();
+        painelConversar.setVisibility(View.GONE);
+        raiz.addView(painelConversar);
         painelConfig = montarConfig();
         painelConfig.setVisibility(View.GONE);
         raiz.addView(painelConfig);
@@ -689,6 +575,18 @@ public class MainActivity extends Activity {
         return s;
     }
 
+    private LinearLayout montarConversar() {
+        LinearLayout p = painelBase("Conversa");
+        p.addView(textoPainel("Histórico desta sessão. Para falar, toque no microfone na tela inicial; "
+                + "para escrever, use o campo discreto logo abaixo dele."));
+        conversa = texto("Nenhuma conversa ainda. Diga “Ludo!” ou toque no microfone.", 14, COR_SUAVE, false);
+        conversa.setBackground(fundo(Color.argb(105, 8, 24, 60), 18, Color.argb(110, 0, 150, 255)));
+        conversa.setPadding(dp(14), dp(11), dp(14), dp(11));
+        conversa.setTextIsSelectable(true);
+        p.addView(conversa);
+        return p;
+    }
+
     private LinearLayout montarConfig() {
         LinearLayout p = new LinearLayout(this);
         p.setOrientation(LinearLayout.VERTICAL);
@@ -743,6 +641,86 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
         tbLp.topMargin = dp(8);
         p.addView(testar, tbLp);
+        // Voz e ativacao (saíram da Home na v0.8.4)
+        TextView tituloVoz = texto("Voz e ativação", 15, COR_NEON, true);
+        tituloVoz.setPadding(0, dp(10), 0, 0);
+        p.addView(tituloVoz);
+        escutaLudo = interruptor("Ativar falando “Ludo”",
+                prefs.getBoolean("escuta_ludo_optin", false));
+        escutaLudo.setOnCheckedChangeListener((v, ligado) -> {
+            prefs.edit().putBoolean("escuta_ludo_optin", ligado).apply();
+            if (ligado) {
+                voskFalhou = false;
+                errosSeguidos = 0;
+                falhasPersistentes = 0;
+                if (!prefs.getBoolean("ativacao_explicada", false)) {
+                    prefs.edit().putBoolean("ativacao_explicada", true).apply();
+                    bolha.setText("Ativação ligada: é só dizer “Ludo!” que eu respondo "
+                            + "e já escuto seu comando — o toque no microfone continua valendo.");
+                } else {
+                    bolha.setText("Ativação ligada. Diga “Ludo!” para me chamar.");
+                }
+                mostrarOuvido("Aguardando você dizer “Ludo”…");
+                if (!temPermissaoMic()) {
+                    requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+                } else {
+                    agendarReinicio(600);
+                }
+            } else {
+                sessaoMic = false; aguardandoComando = false; abrirSistemaAposFala = false;
+                cancelarReinicio(); pararEscuta(); destruirReconhecedor(); restaurarApitos();
+                definirEstado(Estado.IDLE);
+                mostrarOuvido("Toque no microfone e fale.");
+            }
+            atualizarDiagnostico();
+        });
+        conversaContinua = interruptor("Conversa contínua (sem repetir Ludo)",
+                prefs.getBoolean("continua_optin", false));
+        conversaContinua.setOnCheckedChangeListener((v, ligado) ->
+                prefs.edit().putBoolean("continua_optin", ligado).apply());
+        p.addView(escutaLudo);
+        p.addView(conversaContinua);
+        p.addView(textoPainel("Toque no microfone grande na tela inicial e fale — esse modo sempre funciona. "
+                + "“Ativar falando Ludo” escuta offline no aparelho (Vosk pt), sem internet nem apitos."));
+
+        // Diagnostico completo (saiu da Home na v0.8.4)
+        TextView tituloDiag = texto("Diagnóstico", 15, COR_NEON, true);
+        tituloDiag.setPadding(0, dp(6), 0, 0);
+        p.addView(tituloDiag);
+        LinearLayout diagPainel = new LinearLayout(this);
+        diagPainel.setOrientation(LinearLayout.VERTICAL);
+        diagPainel.setBackground(fundo(Color.argb(90, 8, 24, 60), 16, Color.argb(120, 0, 170, 255)));
+        diagPainel.setPadding(dp(12), dp(7), dp(12), dp(7));
+        diagMic = texto("", 14, COR_TEXTO, true);
+        diagOuvindo = texto("", 14, COR_TEXTO, true);
+        diagVoz = texto("", 14, COR_TEXTO, true);
+        diag3d = texto("", 14, COR_TEXTO, true);
+        for (TextView linhaDiag : new TextView[]{diagMic, diagOuvindo, diagVoz, diag3d}) {
+            linhaDiag.setLineSpacing(0, 1.15f);
+            linhaDiag.setPadding(0, dp(2), 0, dp(2));
+            diagPainel.addView(linhaDiag);
+        }
+        diagPainel.addView(texto("Sem som ao falar? Confira o volume de mídia (botões de volume).", 11.5f, COR_SUAVE, false));
+        p.addView(diagPainel);
+        LinearLayout botoesVoz = linha();
+        Button testarVoz = botao("Testar voz", 13);
+        testarVoz.setOnClickListener(v -> testarVoz());
+        Button ouvirAgora = botao("Ouvir agora", 13);
+        ouvirAgora.setOnClickListener(v -> { abaSelecionada("Início"); toqueMicrofone(); });
+        Button vozCelular = botao("Voz do celular", 13);
+        vozCelular.setOnClickListener(v -> { logEvento("botao Voz do celular"); abrirVozDoSistema(); });
+        for (Button b : new Button[]{testarVoz, ouvirAgora, vozCelular}) {
+            LinearLayout.LayoutParams bvLp = new LinearLayout.LayoutParams(0, dp(54), 1f);
+            bvLp.setMargins(dp(3), dp(8), dp(3), 0);
+            botoesVoz.addView(b, bvLp);
+        }
+        p.addView(botoesVoz);
+        Button permissoes = botao("Configurações do app (liberar microfone)", 13);
+        permissoes.setOnClickListener(v -> abrirConfiguracoesApp());
+        LinearLayout.LayoutParams permLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
+        permLp.topMargin = dp(6);
+        p.addView(permissoes, permLp);
         p.addView(texto("Diagnóstico para enviar no chat", 15, COR_NEON, true));
         diagCopiavel = texto("", 12, COR_SUAVE, false);
         diagCopiavel.setTextIsSelectable(true);
@@ -782,10 +760,13 @@ public class MainActivity extends Activity {
     }
 
     private void alternarConfig() {
-        painelConfig.setVisibility(painelConfig.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+        abaSelecionada("Perfil");
     }
 
     private void mostrarPainel(LinearLayout painel) {
+        // v0.8.4: Home limpa some quando uma aba abre; topo+balao ficam.
+        if (painelHome != null) painelHome.setVisibility(painel == null ? View.VISIBLE : View.GONE);
+        if (painelConversar != null) painelConversar.setVisibility(painel == painelConversar ? View.VISIBLE : View.GONE);
         if (painelConfig != null) painelConfig.setVisibility(painel == painelConfig ? View.VISIBLE : View.GONE);
         if (painelFerramentas != null) painelFerramentas.setVisibility(painel == painelFerramentas ? View.VISIBLE : View.GONE);
         if (painelWallet != null) painelWallet.setVisibility(painel == painelWallet ? View.VISIBLE : View.GONE);
@@ -793,6 +774,7 @@ public class MainActivity extends Activity {
 
     private void abaSelecionada(String aba) {
         destacarAba(aba);
+        if (scrollPrincipal != null) scrollPrincipal.post(() -> scrollPrincipal.scrollTo(0, 0));
         if (aba.contains("Perfil")) {
             mostrarPainel(painelConfig);
             bolha.setText("Aqui você ajusta como quer ser chamado e a conexão comigo.");
@@ -805,8 +787,8 @@ public class MainActivity extends Activity {
             bolha.setText("OPPA Wallet em breve. Por enquanto é só demonstração, sem dinheiro real e sem dados bancários.");
             definirEstado(Estado.CURIOUS);
         } else if (aba.contains("Conversar")) {
-            mostrarPainel(null);
-            bolha.setText("Pode falar ou escrever. Toque no microfone e fale!");
+            mostrarPainel(painelConversar);
+            bolha.setText("Aqui fica nossa conversa. Para falar, volte ao Início e toque no microfone.");
         } else {
             mostrarPainel(null);
             bolha.setText("Olá! Eu sou o Ludo! Como posso ajudar você hoje?");
@@ -866,7 +848,7 @@ public class MainActivity extends Activity {
             case LISTENING: anim = "Listen"; break;
             case THINKING: anim = "Think"; break;
             case SPEAKING: anim = "Talk"; break;
-            case EXECUTING: anim = "Walk"; break; // v0.8.3: tarefa em andamento
+            case EXECUTING: anim = "Walk"; break; // v0.8.4: tarefa em andamento
             case SUCCESS: anim = "Happy"; break;
             case HAPPY: anim = "Happy"; break;
             case CURIOUS: anim = "Surprised"; break;
@@ -890,7 +872,7 @@ public class MainActivity extends Activity {
                 : "Oi, " + nome + "! O que vamos fazer?");
     }
 
-    // v0.8.3: comandos diretos de gesto (voz/texto). Retorna
+    // v0.8.4: comandos diretos de gesto (voz/texto). Retorna
     // {animacao, fala curta} ou null. Frases curtas de comando; pergunta
     // de explicacao ("como voce pula?") segue conversa normal.
     private String[] gestoDireto(String mensagem) {
@@ -1019,7 +1001,7 @@ public class MainActivity extends Activity {
                         logEvento("Ludo 3D pronto; animacoes=" + animacoes);
                         animar3dPorEstado(estado);
                         tocarAnimacao3d("Wave");
-                        // v0.8.3: reverencia logo apos o aceno de abertura
+                        // v0.8.4: reverencia logo apos o aceno de abertura
                         ui.postDelayed(() -> tocarAnimacao3d("Bow"), 2200);
                         atualizarDiagnostico();
                     });
@@ -1129,7 +1111,7 @@ public class MainActivity extends Activity {
     private void registrarConversa(String linha) {
         if (conversa == null) return;
         String atual = conversa.getText() == null ? "" : conversa.getText().toString();
-        conversa.setText(atual.isEmpty() ? linha.trim() : atual + linha);
+        conversa.setText(atual.isEmpty() || atual.startsWith("Nenhuma conversa") ? linha.trim() : atual + linha);
         conversa.setVisibility(View.VISIBLE);
     }
 
@@ -1143,7 +1125,7 @@ public class MainActivity extends Activity {
         eventos.add(hora + " " + evento);
         while (eventos.size() > 60) eventos.remove(0);
         if (diag3d != null) {
-            diag3d.setText("👽 Ludo 3D: " + estado3d + " · v0.8.3");
+            diag3d.setText("👽 Ludo 3D: " + estado3d + " · v0.8.4");
             diag3d.setTextColor(ludo3dPronto ? Color.rgb(140, 255, 190) : Color.rgb(255, 210, 140));
         }
         if (diagCopiavel != null) diagCopiavel.setText(textoDiagnostico());
@@ -1151,7 +1133,7 @@ public class MainActivity extends Activity {
 
     private String textoDiagnostico() {
         StringBuilder sb = new StringBuilder();
-        sb.append("Diagnóstico Ludo 0.8.3\n");
+        sb.append("Diagnóstico Ludo 0.8.4\n");
         sb.append("Ludo 3D: ").append(estado3d).append("\n");
         sb.append("Ativação offline (Vosk pt): ").append(estadoWake).append("\n");
         sb.append("Microfone: ").append(temPermissaoMic() ? "liberado" : "BLOQUEADO").append("\n");
@@ -1192,8 +1174,16 @@ public class MainActivity extends Activity {
     }
 
     private void atualizarDiagnostico() {
-        if (diagMic == null) return;
         boolean mic = temPermissaoMic();
+        if (statusLinha != null) {
+            boolean ativ = escutaLudo != null && escutaLudo.isChecked();
+            statusLinha.setText(!mic ? "● Microfone bloqueado · v0.8.4"
+                    : voskRodando ? "● Ouvindo offline — diga “Ludo!” · v0.8.4"
+                    : ouvindo ? "● Ouvindo… · v0.8.4"
+                    : ativ ? "● Aguardando “Ludo!” · v0.8.4"
+                    : "● Pronto · v0.8.4");
+        }
+        if (diagMic == null) return;
         if (mic && ouvindo) limparBalaoSemMicrofone();
         diagMic.setText((mic ? "🎤 Microfone: liberado" : "🎤 Microfone: BLOQUEADO — toque em configurações abaixo"));
         diagMic.setTextColor(mic ? Color.rgb(140, 255, 190) : Color.rgb(255, 160, 140));
@@ -2780,7 +2770,7 @@ public class MainActivity extends Activity {
         registrarPasso(mensagem);
         cancelarNotificacaoTarefa();
         definirEstado(sucesso ? Estado.SUCCESS : Estado.ERROR);
-        if (sucesso) tocarAnimacao3d("Jump"); // v0.8.3: comemora tarefa feita
+        if (sucesso) tocarAnimacao3d("Jump"); // v0.8.4: comemora tarefa feita
         registrarConversa("\nLudo: " + mensagem);
         responderFalando(mensagem);
         atualizarStatusAutonomia();
@@ -3369,7 +3359,7 @@ public class MainActivity extends Activity {
             responderFalando(respostaColeta);
             return;
         }
-        // v0.8.3: gestos diretos executam animacao + fala curta,
+        // v0.8.4: gestos diretos executam animacao + fala curta,
         // nunca caem no Gemini nem na autonomia.
         String[] gesto = gestoDireto(mensagem);
         if (gesto != null) {
@@ -3393,7 +3383,7 @@ public class MainActivity extends Activity {
         }
         String local = comandoLocal(mensagem, nomeDetectado);
         if (local != null) {
-            if (ehSaudacao(mensagem)) tocarAnimacao3d("Bow"); // v0.8.3
+            if (ehSaudacao(mensagem)) tocarAnimacao3d("Bow"); // v0.8.4
             registrarConversa("\nLudo: " + local);
             definirEstado(Estado.HAPPY);
             responderFalando(local);

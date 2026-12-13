@@ -20,7 +20,7 @@ if [ "$MODO" = "minimo" ]; then
 else
   SRC=$APP/java/br/com/oppa/MainActivity.java
   SAIDA=$HOME/workspace/ludo.apk
-  VCODE=24; VNAME=0.8.3
+  VCODE=25; VNAME=0.8.4
 fi
 
 # 1) Recursos do app (sem recursos de biblioteca: nao ha biblioteca)

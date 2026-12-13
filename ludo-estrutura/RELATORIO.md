@@ -844,3 +844,29 @@ em aparelho neste ambiente — roteiro: instalar por cima, abrir
 (Wave + Bow de frente), dizer "pula", "anda", "faz reverência",
 "acena", "comemora", "concorda", "nega"; mandar uma tarefa simples
 e ver Jump no sucesso e Walk durante a execução.
+
+## 0.8.4 — Layout limpo: Home enxuta, diagnóstico no Perfil
+Pedido do Senhor Jun (print v0.8.3): botões sem necessidade na tela
+inicial. Reorganização sem remover função: Home só com topo OPPA,
+balão, Ludo 3D no pedestal, estado/onda, linha de status discreta
+(ouvindo/aguardando + versão), microfone grande, campo de texto
+discreto e navegação inferior. Diagnóstico completo, Testar voz,
+Ouvir agora, Voz do celular, Configurações do app, Copiar
+diagnóstico e os interruptores de ativação/conversa contínua foram
+para o Perfil (seções Voz e ativação / Diagnóstico); atalhos
+Navegar/Abrir aplicativos/E-mails/Wallet saíram da Home (seguem em
+Ferramentas/Wallet); histórico da conversa foi para a aba Conversar
+(Home mostra só a última troca no balão). Abrir uma aba esconde a
+Home (topo+balão ficam) e rola ao topo; engrenagem abre o Perfil.
+Voz/Vosk/cérebro/autonomia/gestos/orientação 3D e fallback 2D
+preservados. Versão v0.8.4 visível na tela. APK 0.8.4
+(versionCode 25), 46.816.487 bytes, SHA-256
+a48f853438f143da4644c6da42b34a2af968eb15ef8f35f0ca94fd1777a61316,
+assinatura v2/v3 verificada (mesmo certificado 5aa340b5…d597dcc,
+instala por cima), dex sem AndroidX (montarConversar/painelHome/
+statusLinha presentes), assets ludo3d conferidos no APK. Baseline
+0.8.3 guardada em ~/workspace/ludo-0.8.3-baseline.apk. NÃO testado
+em aparelho neste ambiente — roteiro: instalar por cima, conferir
+Home limpa (3D de frente, microfone, texto), dizer "que horas são",
+abrir Conversar (histórico), Ferramentas (atalhos/autonomia) e
+Perfil (diagnóstico + Testar voz + interruptores).
