@@ -2,9 +2,12 @@ package br.com.oppa;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.SearchManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -109,6 +112,14 @@ public class MainActivity extends Activity {
     private ArrayList<TextView> navRotulos;
     private ArrayList<LinearLayout> navItens;
     private LinearLayout painelConfig;
+    private LinearLayout painelFerramentas;
+    private LinearLayout painelWallet;
+    private EditText campoApp;
+    private EditText campoBuscaWeb;
+    private EditText campoBuscaGmail;
+    private EditText campoEmailPara;
+    private EditText campoEmailAssunto;
+    private EditText campoEmailCorpo;
     private EditText campoBackend;
     private EditText campoGemini;
     private EditText campoNome;
@@ -160,7 +171,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         prefs = getSharedPreferences("ludo", MODE_PRIVATE);
-        logEvento("app abriu (0.5.0); reconhecedor disponivel="
+        logEvento("app abriu (0.6.0); reconhecedor disponivel="
                 + SpeechRecognizer.isRecognitionAvailable(this)
                 + "; microfone=" + (temPermissaoMic() ? "liberado" : "bloqueado"));
         conversaId = prefs.getInt("conversation_id", -1);
@@ -440,9 +451,9 @@ public class MainActivity extends Activity {
         // Ações rápidas alinhadas, ícones desenhados (sem emoji)
         LinearLayout acoes = linha();
         String[][] itens = {{"Navegar\nna Web", "web", "globo"},
-                {"Executar\nAplicativos", "apps", "grade"},
-                {"Gerenciar\nArquivos", "arquivos", "pasta"},
-                {"Configurações\nRápidas", "config", "engrenagem"}};
+                {"Abrir\nAplicativos", "apps", "grade"},
+                {"E-mails", "email", "chat"},
+                {"OPPA\nWallet", "wallet", "foguete"}};
         for (String[] item : itens) {
             LinearLayout pilula = new LinearLayout(this);
             pilula.setOrientation(LinearLayout.VERTICAL);
@@ -533,6 +544,12 @@ public class MainActivity extends Activity {
         painelConfig = montarConfig();
         painelConfig.setVisibility(View.GONE);
         raiz.addView(painelConfig);
+        painelFerramentas = montarFerramentas();
+        painelFerramentas.setVisibility(View.GONE);
+        raiz.addView(painelFerramentas);
+        painelWallet = montarWallet();
+        painelWallet.setVisibility(View.GONE);
+        raiz.addView(painelWallet);
 
         // Navegação inferior fixa, sempre visível
         LinearLayout nav = linha();
@@ -540,7 +557,7 @@ public class MainActivity extends Activity {
         nav.setPadding(dp(8), dp(7), dp(8), dp(7));
         nav.setBackground(fundo(Color.argb(238, 4, 12, 34), 0, 0));
         String[][] abas = {{"Início", "casa"}, {"Conversar", "chat"},
-                {"Ferramentas", "ferramentas"}, {"Projetos", "foguete"}, {"Perfil", "usuario"}};
+                {"Ferramentas", "ferramentas"}, {"Wallet", "foguete"}, {"Perfil", "usuario"}};
         navIcones = new ArrayList<>();
         navRotulos = new ArrayList<>();
         navItens = new ArrayList<>();
@@ -570,7 +587,7 @@ public class MainActivity extends Activity {
     }
 
     private void destacarAba(String ativa) {
-        String[] nomes = {"Início", "Conversar", "Ferramentas", "Projetos", "Perfil"};
+        String[] nomes = {"Início", "Conversar", "Ferramentas", "Wallet", "Perfil"};
         if (navItens == null) return;
         for (int i = 0; i < navItens.size(); i++) {
             boolean sel = nomes[i].equals(ativa);
@@ -697,19 +714,30 @@ public class MainActivity extends Activity {
         painelConfig.setVisibility(painelConfig.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
     }
 
+    private void mostrarPainel(LinearLayout painel) {
+        if (painelConfig != null) painelConfig.setVisibility(painel == painelConfig ? View.VISIBLE : View.GONE);
+        if (painelFerramentas != null) painelFerramentas.setVisibility(painel == painelFerramentas ? View.VISIBLE : View.GONE);
+        if (painelWallet != null) painelWallet.setVisibility(painel == painelWallet ? View.VISIBLE : View.GONE);
+    }
+
     private void abaSelecionada(String aba) {
         destacarAba(aba);
-        if (aba.contains("Perfil") || aba.contains("Ferramentas")) {
-            painelConfig.setVisibility(View.VISIBLE);
-            bolha.setText(aba.contains("Perfil")
-                    ? "Aqui você ajusta como quer ser chamado e a conexão comigo."
-                    : "Ferramentas chegam progressivamente. Por enquanto, conversa e voz já funcionam!");
-        } else if (aba.contains("Projetos")) {
-            bolha.setText("Projetos em breve! Primeiro eu fico vivo conversando com você.");
+        if (aba.contains("Perfil")) {
+            mostrarPainel(painelConfig);
+            bolha.setText("Aqui você ajusta como quer ser chamado e a conexão comigo.");
+        } else if (aba.contains("Ferramentas")) {
+            mostrarPainel(painelFerramentas);
+            bolha.setText("Ferramentas prontas: abro aplicativos, pesquiso na web e preparo e-mails para você revisar antes de enviar.");
+            definirEstado(Estado.EXECUTING);
+        } else if (aba.contains("Wallet")) {
+            mostrarPainel(painelWallet);
+            bolha.setText("OPPA Wallet em breve. Por enquanto é só demonstração, sem dinheiro real e sem dados bancários.");
             definirEstado(Estado.CURIOUS);
         } else if (aba.contains("Conversar")) {
+            mostrarPainel(null);
             bolha.setText("Pode falar ou escrever. Toque no microfone e fale!");
         } else {
+            mostrarPainel(null);
             bolha.setText("Olá! Eu sou o Ludo! Como posso ajudar você hoje?");
             definirEstado(Estado.HAPPY);
         }
@@ -718,8 +746,18 @@ public class MainActivity extends Activity {
     private void acaoRapida(String acao) {
         switch (acao) {
             case "web":
-                try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com"))); }
-                catch (Throwable t) { Toast.makeText(this, "Nenhum navegador encontrado", Toast.LENGTH_SHORT).show(); }
+                abaSelecionada("Ferramentas");
+                if (campoBuscaWeb != null) campoBuscaWeb.requestFocus();
+                break;
+            case "apps":
+                abaSelecionada("Ferramentas");
+                break;
+            case "email":
+                abaSelecionada("Ferramentas");
+                bolha.setText("E-mails: abro o Gmail, busco mensagens e preparo rascunhos. Você sempre revisa e confirma o envio.");
+                break;
+            case "wallet":
+                abaSelecionada("Wallet");
                 break;
             case "config":
                 alternarConfig();
@@ -811,7 +849,7 @@ public class MainActivity extends Activity {
 
     private String textoDiagnostico() {
         StringBuilder sb = new StringBuilder();
-        sb.append("Diagnóstico Ludo 0.5.0\n");
+        sb.append("Diagnóstico Ludo 0.6.0\n");
         sb.append("Ativação offline (Vosk pt): ").append(estadoWake).append("\n");
         sb.append("Microfone: ").append(temPermissaoMic() ? "liberado" : "BLOQUEADO").append("\n");
         sb.append("Reconhecedor de voz no aparelho: ")
@@ -1854,6 +1892,382 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ------------------------------------------------- autonomia/ferramentas
+    private LinearLayout painelBase(String titulo) {
+        LinearLayout p = new LinearLayout(this);
+        p.setOrientation(LinearLayout.VERTICAL);
+        p.setBackground(fundo(COR_PAINEL, 16, COR_NEON2));
+        p.setPadding(dp(14), dp(12), dp(14), dp(12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(12);
+        p.setLayoutParams(lp);
+        p.addView(texto(titulo, 17, COR_NEON, true));
+        return p;
+    }
+
+    private TextView textoPainel(String s) {
+        TextView t = texto(s, 13, COR_SUAVE, false);
+        t.setLineSpacing(0, 1.15f);
+        t.setPadding(0, dp(3), 0, dp(6));
+        return t;
+    }
+
+    private void adicionarBotaoLinha(LinearLayout pai, String rotulo, View.OnClickListener acao) {
+        Button b = botao(rotulo, 14);
+        b.setOnClickListener(acao);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(50));
+        lp.topMargin = dp(6);
+        pai.addView(b, lp);
+    }
+
+    private boolean appDetectado(String pacote) {
+        try { return getPackageManager().getLaunchIntentForPackage(pacote) != null; }
+        catch (Throwable t) { return false; }
+    }
+
+    private LinearLayout montarFerramentas() {
+        LinearLayout p = painelBase("Ferramentas e autonomia");
+        p.addView(textoPainel("Eu abro aplicativos, pesquiso na web e preparo e-mails. "
+                + "Por voz ou texto: “abrir WhatsApp”, “pesquisar na web previsão do tempo”, "
+                + "“novo e-mail para nome@exemplo.com assunto Olá mensagem Tudo bem?”. "
+                + "Nada sensível é enviado sem você revisar e confirmar."));
+
+        p.addView(texto("Aplicativos detectados neste aparelho", 15, COR_NEON, true));
+        String[][] conhecidos = {
+                {"WhatsApp", "com.whatsapp"}, {"YouTube", "com.google.android.youtube"},
+                {"Gmail", "com.google.android.gm"}, {"Chrome", "com.android.chrome"},
+                {"Instagram", "com.instagram.android"}, {"Facebook", "com.facebook.katana"},
+                {"Telegram", "org.telegram.messenger"}, {"Spotify", "com.spotify.music"},
+                {"Google Maps", "com.google.android.apps.maps"},
+                {"Google Fotos", "com.google.android.apps.photos"},
+                {"Play Store", "com.android.vending"}};
+        LinearLayout grade = null;
+        int coluna = 0;
+        for (String[] app : conhecidos) {
+            if (!appDetectado(app[1])) continue;
+            if (coluna == 0) { grade = linha(); p.addView(grade); }
+            final String nome = app[0], pacote = app[1];
+            Button b = botao(nome, 14);
+            b.setOnClickListener(v -> bolha.setText(abrirPacote(pacote, nome, 0)));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(50), 1f);
+            lp.setMargins(dp(3), dp(6), dp(3), 0);
+            grade.addView(b, lp);
+            coluna = (coluna + 1) % 2;
+        }
+        if (coluna == 1 && grade != null) {
+            View espaco = new View(this);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(50), 1f);
+            lp.setMargins(dp(3), dp(6), dp(3), 0);
+            grade.addView(espaco, lp);
+        }
+        adicionarBotaoLinha(p, "Abrir Configurações do celular", v -> bolha.setText(abrirConfiguracoesCelular(0)));
+        p.addView(texto("Abrir outro aplicativo pelo nome", 14, COR_SUAVE, false));
+        campoApp = campo("", "Ex.: Calculadora, Relógio, Arquivos…");
+        p.addView(campoApp);
+        adicionarBotaoLinha(p, "Abrir aplicativo", v -> {
+            String nome = campoApp.getText().toString().trim();
+            bolha.setText(nome.isEmpty() ? "Escreva o nome do aplicativo." : abrirAppPorNome(nome, 0));
+        });
+
+        p.addView(texto("Pesquisar na web / abrir site", 15, COR_NEON, true));
+        campoBuscaWeb = campo("", "Ex.: previsão do tempo ou youtube.com");
+        p.addView(campoBuscaWeb);
+        adicionarBotaoLinha(p, "Pesquisar na web", v -> {
+            String q = campoBuscaWeb.getText().toString().trim();
+            bolha.setText(q.isEmpty() ? "Escreva o que quer pesquisar." : pesquisarWeb(q, 0));
+        });
+
+        p.addView(texto("E-mails", 15, COR_NEON, true));
+        p.addView(textoPainel("Nesta versão eu abro o Gmail, busco mensagens e crio rascunhos para você "
+                + "revisar e enviar. A gestão completa (ler, organizar e responder dentro do Ludo) "
+                + "é a próxima etapa: conectar o Gmail com autorização OAuth da sua conta. "
+                + "Nunca digite a senha do seu e-mail neste app."));
+        adicionarBotaoLinha(p, "Abrir Gmail / caixa de entrada", v -> bolha.setText(abrirGmail(0)));
+        campoBuscaGmail = campo("", "Buscar no Gmail: ex. boleto, OPPA…");
+        p.addView(campoBuscaGmail);
+        adicionarBotaoLinha(p, "Buscar no Gmail", v -> {
+            String q = campoBuscaGmail.getText().toString().trim();
+            bolha.setText(q.isEmpty() ? "Escreva o que quer buscar no Gmail." : buscarGmail(q, 0));
+        });
+        p.addView(texto("Novo e-mail (rascunho para revisão)", 14, COR_SUAVE, false));
+        campoEmailPara = campo("", "Para: nome@exemplo.com");
+        campoEmailPara.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        p.addView(campoEmailPara);
+        campoEmailAssunto = campo("", "Assunto");
+        p.addView(campoEmailAssunto);
+        campoEmailCorpo = campo("", "Mensagem");
+        campoEmailCorpo.setSingleLine(false);
+        campoEmailCorpo.setMinLines(3);
+        p.addView(campoEmailCorpo);
+        adicionarBotaoLinha(p, "Criar rascunho (revisar antes de enviar)", v -> confirmarRascunhoEmail(
+                campoEmailPara.getText().toString().trim(),
+                campoEmailAssunto.getText().toString().trim(),
+                campoEmailCorpo.getText().toString().trim()));
+        adicionarBotaoLinha(p, "Abrir OPPA Wallet (demonstração)", v -> abaSelecionada("Wallet"));
+        return p;
+    }
+
+    private LinearLayout montarWallet() {
+        LinearLayout p = painelBase("OPPA Wallet — em breve");
+        TextView selo = texto("DEMONSTRAÇÃO — sem dinheiro real", 14, Color.rgb(255, 210, 120), true);
+        selo.setGravity(Gravity.CENTER);
+        selo.setBackground(fundo(Color.argb(90, 90, 60, 0), 14, Color.rgb(255, 190, 80)));
+        selo.setPadding(dp(10), dp(8), dp(10), dp(8));
+        p.addView(selo);
+        TextView saldo = texto("Saldo simulado\nR$ 1.250,00", 26, COR_TEXTO, true);
+        saldo.setGravity(Gravity.CENTER);
+        saldo.setPadding(0, dp(14), 0, dp(6));
+        p.addView(saldo);
+        p.addView(textoPainel("Este saldo é fictício, só para mostrar como a carteira vai parecer. "
+                + "Transferência bancária e Pix de verdade exigem instituição financeira licenciada "
+                + "ou API Pix oficial, identidade verificada e a sua autorização em cada operação. "
+                + "Nesta versão nenhum dado bancário é coletado e nenhuma transferência é feita."));
+        adicionarBotaoLinha(p, "Pix (em breve)", v -> explicarWallet());
+        adicionarBotaoLinha(p, "Transferir (em breve)", v -> explicarWallet());
+        adicionarBotaoLinha(p, "Voltar às Ferramentas", v -> abaSelecionada("Ferramentas"));
+        return p;
+    }
+
+    private void explicarWallet() {
+        new AlertDialog.Builder(this)
+                .setTitle("OPPA Wallet — demonstração")
+                .setMessage("Ainda não é dinheiro real. Quando a carteira for lançada com uma "
+                        + "instituição licenciada/API Pix, cada transferência vai pedir sua "
+                        + "confirmação antes de acontecer.")
+                .setPositiveButton("Entendi", null)
+                .show();
+    }
+
+    private void abrirIntent(Intent intent, long atrasoMs) {
+        Runnable abrir = () -> {
+            try { startActivity(intent); }
+            catch (Throwable t) {
+                bolha.setText("Não consegui abrir isso neste aparelho.");
+                Toast.makeText(this, "Não consegui abrir", Toast.LENGTH_SHORT).show();
+            }
+        };
+        if (atrasoMs > 0) ui.postDelayed(abrir, atrasoMs); else abrir.run();
+    }
+
+    private String abrirPacote(String pacote, String nome, long atrasoMs) {
+        try {
+            Intent i = getPackageManager().getLaunchIntentForPackage(pacote);
+            if (i == null) return "Não encontrei o " + nome + " instalado neste aparelho.";
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            logEvento("abriu aplicativo: " + nome);
+            abrirIntent(i, atrasoMs);
+            return "Abrindo o " + nome + "!";
+        } catch (Throwable t) {
+            return "Não consegui abrir o " + nome + " agora.";
+        }
+    }
+
+    private String abrirConfiguracoesCelular(long atrasoMs) {
+        logEvento("abriu configuracoes do celular");
+        abrirIntent(new Intent(Settings.ACTION_SETTINGS), atrasoMs);
+        return "Abrindo as Configurações do celular!";
+    }
+
+    private String abrirAppPorNome(String nomeBruto, long atrasoMs) {
+        String nome = normalizar(nomeBruto).replaceAll("[^a-z0-9 ]", " ").replaceAll(" +", " ").trim();
+        nome = nome.replaceFirst("^(o|a|os|as) ", "").replaceFirst("^(aplicativo|app) ", "").trim();
+        if (nome.equals("configuracoes") || nome.equals("configuracao") || nome.equals("ajustes"))
+            return abrirConfiguracoesCelular(atrasoMs);
+        String[][] mapa = {
+                {"whatsapp", "com.whatsapp", "WhatsApp"}, {"youtube", "com.google.android.youtube", "YouTube"},
+                {"gmail", "com.google.android.gm", "Gmail"}, {"e mail", "com.google.android.gm", "Gmail"},
+                {"email", "com.google.android.gm", "Gmail"}, {"chrome", "com.android.chrome", "Chrome"},
+                {"navegador", "com.android.chrome", "Chrome"}, {"instagram", "com.instagram.android", "Instagram"},
+                {"facebook", "com.facebook.katana", "Facebook"}, {"telegram", "org.telegram.messenger", "Telegram"},
+                {"spotify", "com.spotify.music", "Spotify"}, {"maps", "com.google.android.apps.maps", "Google Maps"},
+                {"mapa", "com.google.android.apps.maps", "Google Maps"}, {"mapas", "com.google.android.apps.maps", "Google Maps"},
+                {"fotos", "com.google.android.apps.photos", "Google Fotos"},
+                {"play store", "com.android.vending", "Play Store"}, {"loja", "com.android.vending", "Play Store"}};
+        for (String[] m : mapa) if (nome.equals(m[0])) return abrirPacote(m[1], m[2], atrasoMs);
+        // Genérico: procura entre os aplicativos instalados pelo nome exibido.
+        try {
+            Intent busca = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+            java.util.List<ResolveInfo> apps = getPackageManager().queryIntentActivities(busca, 0);
+            ResolveInfo melhor = null;
+            for (ResolveInfo ri : apps) {
+                String rotulo = normalizar(String.valueOf(ri.loadLabel(getPackageManager()))).trim();
+                if (rotulo.equals(nome)) { melhor = ri; break; }
+                if (melhor == null && (rotulo.contains(nome) || nome.contains(rotulo)) && rotulo.length() >= 3)
+                    melhor = ri;
+            }
+            if (melhor != null) {
+                String rotulo = String.valueOf(melhor.loadLabel(getPackageManager()));
+                Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+                i.setClassName(melhor.activityInfo.packageName, melhor.activityInfo.name);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                logEvento("abriu aplicativo por nome: " + rotulo);
+                abrirIntent(i, atrasoMs);
+                return "Abrindo o " + rotulo + "!";
+            }
+        } catch (Throwable ignored) { }
+        return "Não encontrei um aplicativo chamado “" + nomeBruto.trim() + "” neste aparelho.";
+    }
+
+    private String pesquisarWeb(String consulta, long atrasoMs) {
+        String q = consulta.trim();
+        if (q.matches("(?i)^(https?://)?[a-z0-9-]+(\\.[a-z0-9-]+)+(/.*)?$") && !q.contains(" "))
+            return abrirSite(q, atrasoMs);
+        logEvento("pesquisa web");
+        Intent i = new Intent(Intent.ACTION_WEB_SEARCH);
+        i.putExtra(SearchManager.QUERY, q);
+        try {
+            if (i.resolveActivity(getPackageManager()) != null) {
+                abrirIntent(i, atrasoMs);
+                return "Pesquisando na web: " + q;
+            }
+        } catch (Throwable ignored) { }
+        return abrirSite("https://www.google.com/search?q=" + Uri.encode(q), atrasoMs);
+    }
+
+    private String abrirSite(String url, long atrasoMs) {
+        String u = url.trim();
+        if (!u.startsWith("http://") && !u.startsWith("https://")) u = "https://" + u;
+        logEvento("abriu site");
+        abrirIntent(new Intent(Intent.ACTION_VIEW, Uri.parse(u)), atrasoMs);
+        return "Abrindo " + u.replaceFirst("^https?://", "") + "!";
+    }
+
+    private String abrirGmail(long atrasoMs) {
+        String r = abrirPacote("com.google.android.gm", "Gmail", atrasoMs);
+        if (r.startsWith("Abrindo")) return r;
+        abrirIntent(new Intent(Intent.ACTION_VIEW, Uri.parse("https://mail.google.com")), atrasoMs);
+        return "Abrindo seu e-mail no navegador!";
+    }
+
+    private String buscarGmail(String consulta, long atrasoMs) {
+        String q = consulta.trim();
+        logEvento("busca no gmail");
+        try {
+            Intent i = new Intent(Intent.ACTION_SEARCH);
+            i.setPackage("com.google.android.gm");
+            i.putExtra(SearchManager.QUERY, q);
+            if (i.resolveActivity(getPackageManager()) != null) {
+                abrirIntent(i, atrasoMs);
+                return "Buscando no Gmail: " + q;
+            }
+        } catch (Throwable ignored) { }
+        abrirIntent(new Intent(Intent.ACTION_VIEW,
+                Uri.parse("https://mail.google.com/mail/u/0/#search/" + Uri.encode(q))), atrasoMs);
+        return "Buscando no Gmail: " + q;
+    }
+
+    private void confirmarRascunhoEmail(String para, String assunto, String corpo) {
+        new AlertDialog.Builder(this)
+                .setTitle("Revisar antes de enviar")
+                .setMessage("Vou abrir o rascunho no seu aplicativo de e-mail. "
+                        + "Nada será enviado até você conferir e tocar em Enviar lá.")
+                .setPositiveButton("Abrir rascunho", (d, w) ->
+                        bolha.setText(criarRascunhoEmail(para, assunto, corpo, 0)))
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private String criarRascunhoEmail(String para, String assunto, String corpo, long atrasoMs) {
+        try {
+            Intent i = new Intent(Intent.ACTION_SENDTO,
+                    Uri.parse("mailto:" + Uri.encode(para == null ? "" : para.trim())));
+            if (assunto != null && !assunto.trim().isEmpty()) i.putExtra(Intent.EXTRA_SUBJECT, assunto.trim());
+            if (corpo != null && !corpo.trim().isEmpty()) i.putExtra(Intent.EXTRA_TEXT, corpo.trim());
+            logEvento("rascunho de email criado (revisao do usuario)");
+            abrirIntent(Intent.createChooser(i, "Revisar e-mail antes de enviar"), atrasoMs);
+            return "Rascunho pronto! Confira no aplicativo de e-mail e só envie se estiver tudo certo.";
+        } catch (Throwable t) {
+            return "Não encontrei aplicativo de e-mail neste aparelho para criar o rascunho.";
+        }
+    }
+
+    private String extrairApos(String texto, String... marcadores) {
+        String baixo = texto.toLowerCase(new Locale("pt", "BR"));
+        for (String m : marcadores) {
+            int idx = baixo.indexOf(m);
+            if (idx >= 0) return texto.substring(idx + m.length()).trim();
+        }
+        return null;
+    }
+
+    /** Ações locais de autonomia. Retorna a resposta falada ou null (segue p/ cérebro). */
+    private String executarAcaoAutonomia(String mensagem) {
+        String original = mensagem.trim();
+        String n = normalizar(original).replaceAll("[^a-z0-9@. ]", " ").replaceAll(" +", " ").trim();
+        long atraso = 1100; // tempo de ouvir a confirmação antes de trocar de app
+
+        // OPPA Wallet / dinheiro: sempre demonstração nesta versão.
+        if (n.contains("oppa wallet") || n.contains("carteira") || n.contains("meu saldo")
+                || n.contains("transfer") || n.contains("fazer um pix") || n.contains("pagar")) {
+            abaSelecionada("Wallet");
+            if (n.contains("transfer") || n.contains("pix") || n.contains("pagar"))
+                return "A OPPA Wallet ainda é demonstração, sem dinheiro real. Transferência de verdade "
+                        + "vem com instituição licenciada e a sua confirmação em cada operação.";
+            return "Aqui está a OPPA Wallet, ainda em demonstração: saldo simulado de mil duzentos e cinquenta reais, sem dinheiro real.";
+        }
+        // Novo e-mail / rascunho (nunca envia sozinho).
+        if (n.matches(".*\\b(novo e ?mail|criar e ?mail|escrever e ?mail|enviar e ?mail|mandar e ?mail|rascunho de e ?mail)\\b.*")) {
+            String para = "";
+            Matcher email = Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}").matcher(original);
+            if (email.find()) para = email.group();
+            if (para.isEmpty()) {
+                String falado = extrairApos(original, "para ");
+                if (falado != null) {
+                    String candidato = falado.split("(?i)\\b(assunto|mensagem|corpo|dizendo)\\b")[0]
+                            .toLowerCase(new Locale("pt", "BR"))
+                            .replace(" arroba ", "@").replace(" ponto ", ".").replace(" ", "").trim();
+                    if (candidato.contains("@")) para = candidato;
+                }
+            }
+            String assunto = extrairApos(original, "assunto ", "assunto: ");
+            if (assunto != null) assunto = assunto.split("(?i)\\b(mensagem|corpo|dizendo)\\b")[0].trim();
+            String corpo = extrairApos(original, "mensagem ", "mensagem: ", "corpo ", "dizendo ");
+            abaSelecionada("Ferramentas");
+            if (campoEmailPara != null) campoEmailPara.setText(para);
+            if (campoEmailAssunto != null) campoEmailAssunto.setText(assunto == null ? "" : assunto);
+            if (campoEmailCorpo != null) campoEmailCorpo.setText(corpo == null ? "" : corpo);
+            if (para.isEmpty())
+                return "Preenchi o rascunho nas Ferramentas. Falta o destinatário: escreva o e-mail "
+                        + "ou diga “novo e-mail para nome arroba exemplo ponto com”. Nada é enviado sem você revisar.";
+            return criarRascunhoEmail(para, assunto == null ? "" : assunto, corpo == null ? "" : corpo, atraso);
+        }
+        // Buscar no Gmail / e-mails.
+        String buscaEmail = null;
+        Matcher mb = Pattern.compile("(?i)(?:buscar|pesquisar|procurar)(?: no)? (?:gmail|e-?mails?)(?: por| sobre)? (.+)$")
+                .matcher(original);
+        if (mb.find()) buscaEmail = mb.group(1);
+        if (buscaEmail != null && !buscaEmail.trim().isEmpty()) return buscarGmail(buscaEmail, atraso);
+        if (n.equals("abrir gmail") || n.equals("abrir e mail") || n.equals("abrir email")
+                || n.contains("caixa de entrada") || n.equals("meus e mails") || n.equals("meus emails"))
+            return abrirGmail(atraso);
+        // Pesquisar na web / abrir site.
+        Matcher mw = Pattern.compile("(?i)(?:pesquisar|buscar|procurar)(?: na)? (?:web|internet|google)(?: por)? (.+)$")
+                .matcher(original);
+        if (mw.find()) return pesquisarWeb(mw.group(1), atraso);
+        Matcher mw2 = Pattern.compile("(?i)(?:pesquisar|buscar) (.+?) na (?:web|internet)$").matcher(original);
+        if (mw2.find()) return pesquisarWeb(mw2.group(1), atraso);
+        Matcher ms = Pattern.compile("(?i)(?:abrir|acessar)(?: o)? site (.+)$").matcher(original);
+        if (ms.find()) return abrirSite(ms.group(1).trim(), atraso);
+        // Ferramentas / aplicativos.
+        if (n.equals("ferramentas") || n.contains("quais aplicativos") || n.contains("listar aplicativos")
+                || n.equals("abrir ferramentas")) {
+            abaSelecionada("Ferramentas");
+            return "Aqui estão minhas ferramentas: aplicativos, web e e-mails. É só tocar ou pedir por voz.";
+        }
+        Matcher ma = Pattern.compile("(?i)^(abre|abrir|iniciar|executar|liga|ligar)(?: o| a)? (?:aplicativo |app )?(.+)$")
+                .matcher(original);
+        if (ma.find()) {
+            String alvo = ma.group(2).trim();
+            String alvoN = normalizar(alvo).trim();
+            if (alvoN.equals("gmail") || alvoN.equals("e mail") || alvoN.equals("email")) return abrirGmail(atraso);
+            if (alvoN.startsWith("site ")) return abrirSite(alvo.substring(5).trim(), atraso);
+            return abrirAppPorNome(alvo, atraso);
+        }
+        return null;
+    }
+
     // ---------------------------------------------------------------- memória
     private String nomePreferido() {
         String n = prefs.getString("nome_preferido", "");
@@ -1897,9 +2311,9 @@ public class MainActivity extends Activity {
         }
         if (n.contains(" o que voce faz ") || n.contains(" ajuda ") || n.contains(" me ajuda ")
                 || n.contains(" seus comandos ")) {
-            return "Eu converso por voz, lembro como você quer ser chamado, digo as horas e o dia, "
-                    + "e com meu cérebro conectado respondo perguntas e ajudo em tarefas. "
-                    + "É só dizer Ludo e falar comigo!";
+            return "Eu converso por voz, abro aplicativos como WhatsApp e YouTube, pesquiso na web, "
+                    + "preparo e-mails para você revisar, lembro como você quer ser chamado e, "
+                    + "com meu cérebro conectado, respondo perguntas. É só dizer Ludo e falar comigo!";
         }
         if (n.contains(" quem e voce ") || n.contains(" seu nome ")) {
             return "Eu sou o Ludo, seu assistente pessoal, desenvolvido pela OPPA.";
@@ -1945,6 +2359,13 @@ public class MainActivity extends Activity {
         if (nomeDetectado != null) {
             prefs.edit().putString("nome_preferido", nomeDetectado).apply();
             if (campoNome != null) campoNome.setText(nomeDetectado);
+        }
+        String acao = executarAcaoAutonomia(mensagem);
+        if (acao != null) {
+            registrarConversa("\nLudo: " + acao);
+            definirEstado(Estado.EXECUTING);
+            responderFalando(acao);
+            return;
         }
         String local = comandoLocal(mensagem, nomeDetectado);
         if (local != null) {

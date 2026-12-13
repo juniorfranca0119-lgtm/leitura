@@ -647,3 +647,35 @@ br.com.oppa + org.vosk + com.sun.jna, zero AndroidX/Compose, libs nativas
 arm64-v8a/armeabi-v7a. **Não testado em aparelho neste ambiente** — primeira
 ativação copia o modelo (~53MB) para o armazenamento interno e pode levar
 alguns segundos ("Preparando escuta offline…").
+
+## 0.4.1 — voz interna (PR #1 aplicado localmente, sem merge)
+Patch do PR fix/ludo-voz-interna aplicado ao MainActivity local: toque no microfone e comando pós-"Ludo" (Vosk) usam SpeechRecognizer interno em sessão única, parciais na tela, erro/silêncio encerram sem loop, permissão retoma o fluxo, Google externo só no botão "Voz do celular". Ajuste local: após erro/sessão vazia, retoma a escuta Vosk se o interruptor estiver ligado. APK 0.4.1 (versionCode 16), 40.975.297 bytes, SHA-256 9dc89a5403493ea836853a2892d1cfcb82021c57bf53f5465335d11da9173f1a, assinatura v2/v3 verificada, dex sem AndroidX. Não testado em aparelho; PR não mesclado — merge só após teste no aparelho.
+
+## 0.5.0 — cérebro Gemini direto no aparelho
+PR #1 mesclado no GitHub leitura (merge 27623245970b99dd30f2e90d10bd14a5bb3d622a, validado no aparelho na 0.4.1). Cérebro: campo "Chave do Gemini" (senha) no Perfil, chave salva só no aparelho (SharedPreferences), modelo gemini-3.5-flash-lite via HTTPS com header x-goog-api-key, personalidade do Ludo + nome preferido + histórico curto da sessão (6 turnos); comandos locais offline continuam instantâneos; sem chave, mensagem clara pedindo colar no Perfil; erros simples por código, chave nunca em código/APK/logs/diagnóstico; botão "Testar cérebro". Backend segue opcional como reserva. Pasta pública ludo-estrutura atualizada com o MainActivity novo (commit d7d4d876cd4afdd8e14f721abd1d78fe31c5f2b3). APK 0.5.0 (versionCode 17), 40.979.393 bytes, SHA-256 f7ab5bf284b7682a29e7215fed936b940b6cc60c5b5075f3f1a50680220564c7, assinatura v2/v3 verificada (mesma chave, instala por cima), dex sem AndroidX, Vosk incluído. Não testado em aparelho neste ambiente.
+
+## 0.6.0 — autonomia: ferramentas, e-mail e OPPA Wallet (demonstração)
+Aba Ferramentas funcional: aplicativos comuns detectados no aparelho
+(WhatsApp, YouTube, Gmail, Chrome, Instagram etc. — só aparecem se
+instalados) abertos por toque; abrir aplicativo genérico pelo nome
+(consulta aos apps instalados via <queries> MAIN/LAUNCHER no manifesto,
+sem QUERY_ALL_PACKAGES); pesquisar na web e abrir sites; e-mail: abrir
+Gmail/caixa de entrada, buscar no Gmail (intent de busca do Gmail com
+fallback web) e criar rascunho (destinatário/assunto/corpo) que abre no
+app de e-mail para revisão — nunca envia sem o usuário confirmar no app
+de e-mail; tela explica que a gestão completa é a próxima etapa (conectar
+Gmail via OAuth) e que senha de e-mail nunca é pedida. Aba Wallet própria:
+"OPPA Wallet — em breve", saldo simulado R$ 1.250,00 claramente marcado
+DEMONSTRAÇÃO sem dinheiro real, botões Pix/Transferir só explicam que
+transferência real exige instituição licenciada/API Pix e confirmação;
+nenhum dado bancário coletado. Comandos de voz/texto integrados antes do
+cérebro: "abrir WhatsApp/YouTube/Gmail/Chrome/configurações/<app>",
+"pesquisar na web ...", "abrir site ...", "buscar no Gmail por ...",
+"novo e-mail para ... assunto ... mensagem ..." (aceita "arroba/ponto"
+falados), "abrir carteira/meu saldo/transferir" (responde demonstração).
+Pedidos livres seguem para o Gemini; voz interna, Vosk, visual e memória
+preservados. APK 0.6.0 (versionCode 18), 40.987.585 bytes, SHA-256
+9d388cce95a906cf8d08bdb303be57a8180e65c1f2d7abe07bf95d1f17b6e736,
+assinatura v2/v3 verificada (mesma chave, instala por cima), dex com
+executarAcaoAutonomia/montarFerramentas/montarWallet, sem AndroidX.
+Não testado em aparelho neste ambiente.
