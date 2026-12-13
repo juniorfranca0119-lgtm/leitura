@@ -713,3 +713,33 @@ Ferramentas > Ativar autonomia, ligar "Ludo — autonomia" na
 Acessibilidade, voltar e pedir "manda um e-mail para [seu e-mail]
 assunto Teste mensagem Olá, é o Ludo!", confirmando no resumo e na
 confirmação final.
+
+## 0.7.1 — roteador de intenções: ação nunca vira simulação do Gemini
+Evidência no aparelho: cérebro Gemini ativo, mas pedido de e-mail caiu no
+Gemini, que "simulou" a ação e pediu desculpas — autonomia não executou
+(padrão antigo era estreito: só "manda um e-mail" etc.). Correção:
+roteador de intenções amplo ANTES do cérebro (`ehPedidoEmail`/
+`tratarPedidoEmail`): qualquer mandar/mande/enviar/envie/escrever/criar/
+preparar/redigir + e-mail/email/Gmail (em qualquer ordem), "novo e-mail",
+"rascunho de e-mail" ou endereço de e-mail + verbo de envio vai para a
+autonomia, nunca para o Gemini responder texto; perguntas de explicação
+("como mando um e-mail?") seguem conversa. Faltando destinatário/assunto/
+mensagem, pergunta um campo por vez por voz/texto (microfone reabre após
+a pergunta; aceita "nome arroba exemplo ponto com", "sem assunto",
+"cancelar") e monta o e-mail. Acessibilidade desligada: diálogo em 1
+frase com botões Ativar autonomia / Abrir rascunho preenchido / Cancelar.
+Ligada: preenchimento no Gmail + confirmação final de envio (fluxo 0.7.0).
+Prompt do cérebro (app e backend) ganhou regra anti-simulação: nunca
+simular ação nem dizer que fez o que não fez; ações são executadas pelo
+sistema do Ludo; pedido de ação = resposta curta de execução/confirmação.
+Idem operar app/mensagem/pesquisa: verbos conjugados ampliados
+(mande/envie/escreva, pesquisa/pesquise, abre/abra, entra/usa X para Y,
+mensagem/WhatsApp/Telegram/Instagram, pesquisar sozinho = web).
+APK 0.7.1 (versionCode 20), 41.008.142 bytes, SHA-256
+4d6f8d57519fe39bedabadb92e703fd72980094d25df78fb117e18ca27450694,
+assinatura v2/v3 verificada (mesmo certificado 5aa340b5…d597dcc, instala
+por cima), dex com ehPedidoEmail/tratarPedidoEmail/continuarColetaEmail,
+sem AndroidX, Vosk incluído. Não testado em aparelho neste ambiente —
+roteiro: instalar por cima, dizer "manda um e-mail" (ele pergunta
+destinatário, assunto e mensagem um por vez) e "mande um e-mail para
+[seu e-mail] assunto Teste mensagem Olá".

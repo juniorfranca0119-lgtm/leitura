@@ -138,6 +138,15 @@ public class MainActivity extends Activity {
     private int tarefaGeracao = 0;
     private final ArrayList<String> passosTarefa = new ArrayList<>();
 
+    // Coleta de e-mail por voz/texto, um campo por vez (0=nenhuma,
+    // 1=destinatario, 2=assunto, 3=mensagem). Pedido de e-mail NUNCA
+    // cai no Gemini: o roteador de intencoes trata antes do cerebro.
+    private int etapaColetaEmail = 0;
+    private String emailPendentePara = "";
+    private String emailPendenteAssunto = null;
+    private String emailPendenteCorpo = null;
+    private String emailPendenteNome = "";
+
     private Estado estado = Estado.IDLE;
     private SpeechRecognizer reconhecedor;
     private boolean ouvindo = false;
@@ -184,7 +193,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         prefs = getSharedPreferences("ludo", MODE_PRIVATE);
-        logEvento("app abriu (0.7.0); reconhecedor disponivel="
+        logEvento("app abriu (0.7.1); reconhecedor disponivel="
                 + SpeechRecognizer.isRecognitionAvailable(this)
                 + "; microfone=" + (temPermissaoMic() ? "liberado" : "bloqueado"));
         conversaId = prefs.getInt("conversation_id", -1);
@@ -2233,6 +2242,133 @@ public class MainActivity extends Activity {
         return null;
     }
 
+    // ------------------------------------------- roteador de intencoes
+    // Pedido de ACAO (e-mail, mensagem, operar app, pesquisar) e tratado
+    // AQUI, antes do cerebro: o Gemini nunca "simula" uma acao em texto.
+    // So conversa/pergunta livre segue para o modelo.
+
+    private boolean ehPerguntaExplicacao(String n) {
+        return n.matches(".*\\b(como funciona|como faco|como eu faco|como mando|como enviar|"
+                + "o que e|o que significa|explica|explique|me explica|por que|porque)\\b.*")
+                && !n.matches(".*\\b(quero|preciso|gostaria|pode|consegue)\\b.*"
+                        + "\\b(manda|mande|envia|envie|escreve|escreva)\\b.*");
+    }
+
+    private boolean ehPedidoEmail(String n, String original) {
+        if (ehPerguntaExplicacao(n)) return false;
+        String verbo = "(manda|mande|mandar|envia|envie|enviar|escreve|escreva|escrever|"
+                + "cria|crie|criar|prepara|prepare|preparar|redige|redigir|compoe|compor|"
+                + "dispara|dispare|disparar|responde|responder)";
+        String alvo = "(e mail|email|gmail)";
+        if (n.matches(".*" + verbo + "\\b.*" + alvo + "\\b.*")) return true;
+        if (n.matches(".*" + alvo + "\\b.*" + verbo + "\\b.*")) return true;
+        if (n.matches(".*\\b(novo|nova) (e mail|email)\\b.*")) return true;
+        if (n.matches(".*\\b(rascunho|mensagem) de (e mail|email)\\b.*")) return true;
+        if (n.matches(".*\\b(quero|preciso|gostaria de|pode|consegue)\\b.*" + alvo + "\\b.*")
+                && n.matches(".*" + verbo + "\\b.*")) return true;
+        // Endereco de e-mail dito/escrito + verbo de envio, mesmo sem a
+        // palavra "e-mail": "manda para nome@exemplo.com ..."
+        if (!extrairEmailFalado(original).isEmpty()
+                && n.matches(".*" + verbo + "\\b.*")) return true;
+        return false;
+    }
+
+    private String extrairEmailFalado(String texto) {
+        Matcher direto = Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}")
+                .matcher(texto);
+        if (direto.find()) return direto.group().toLowerCase(new Locale("pt", "BR"));
+        String t = " " + normalizar(texto).replaceAll("[^a-z0-9@. ]", " ")
+                .replaceAll(" +", " ").trim() + " ";
+        t = t.replace(" arroba ", "@").replace(" ponto ", ".").replace(" ", "");
+        Matcher falado = Pattern.compile("[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}").matcher(t);
+        return falado.find() ? falado.group() : "";
+    }
+
+    /** Monta o e-mail pedindo um campo por vez; nunca vai ao Gemini. */
+    private String tratarPedidoEmail(String original) {
+        String para = extrairEmailFalado(original);
+        String nome = "";
+        if (para.isEmpty()) {
+            String falado = extrairApos(original, "para o ", "para a ", "para ", "pro ", "pra ");
+            if (falado != null) {
+                nome = falado.split("(?i)\\b(assunto|mensagem|corpo|dizendo|falando)\\b")[0]
+                        .trim().replaceAll("[.!?,]+$", "").trim();
+                if (nome.length() > 40) nome = "";
+            }
+        }
+        String assunto = extrairApos(original, "assunto ", "assunto: ");
+        if (assunto != null) assunto = assunto.split("(?i)\\b(mensagem|corpo|dizendo|falando)\\b")[0].trim();
+        String corpo = extrairApos(original, "mensagem ", "mensagem: ", "corpo ", "dizendo ", "falando ");
+        if (corpo != null) corpo = corpo.trim();
+        emailPendentePara = para;
+        emailPendenteAssunto = assunto;
+        emailPendenteCorpo = corpo;
+        emailPendenteNome = nome;
+        logEvento("roteador: pedido de email (autonomia, nao Gemini)");
+        return avancarColetaEmail();
+    }
+
+    private String perguntarCampoEmail(String pergunta) {
+        aguardandoComando = true;
+        modoConversaAteMs = System.currentTimeMillis() + 180000;
+        abrirSistemaAposFala = true; // fimDaFala abre o microfone p/ a resposta
+        return pergunta;
+    }
+
+    private String avancarColetaEmail() {
+        abaSelecionada("Ferramentas");
+        if (campoEmailPara != null) campoEmailPara.setText(emailPendentePara);
+        if (campoEmailAssunto != null)
+            campoEmailAssunto.setText(emailPendenteAssunto == null ? "" : emailPendenteAssunto);
+        if (campoEmailCorpo != null)
+            campoEmailCorpo.setText(emailPendenteCorpo == null ? "" : emailPendenteCorpo);
+        if (emailPendentePara == null || emailPendentePara.isEmpty()) {
+            etapaColetaEmail = 1;
+            return perguntarCampoEmail(emailPendenteNome.isEmpty()
+                    ? "Claro! Para qual e-mail eu mando? Diga o endereco, por exemplo nome arroba exemplo ponto com."
+                    : "Claro! Qual e o e-mail de " + emailPendenteNome
+                            + "? Diga o endereco, por exemplo nome arroba exemplo ponto com.");
+        }
+        if (emailPendenteAssunto == null) {
+            etapaColetaEmail = 2;
+            return perguntarCampoEmail("Qual e o assunto do e-mail? Se nao quiser assunto, diga sem assunto.");
+        }
+        if (emailPendenteCorpo == null) {
+            etapaColetaEmail = 3;
+            return perguntarCampoEmail("E qual e a mensagem? Diga o texto que eu escrevo no e-mail.");
+        }
+        etapaColetaEmail = 0;
+        String para = emailPendentePara, assunto = emailPendenteAssunto, corpo = emailPendenteCorpo;
+        emailPendentePara = ""; emailPendenteAssunto = null; emailPendenteCorpo = null;
+        emailPendenteNome = "";
+        return confirmarEnvioEmailAutonomo(para, assunto, corpo);
+    }
+
+    private String continuarColetaEmail(String resposta) {
+        String n = normalizar(resposta).trim();
+        if (n.matches(".*\\b(cancela|cancelar|esquece|deixa pra la|para)\\b.*")
+                && etapaColetaEmail != 3) {
+            etapaColetaEmail = 0;
+            emailPendentePara = ""; emailPendenteAssunto = null; emailPendenteCorpo = null;
+            return "Tudo bem, cancelei o e-mail. Nada foi enviado.";
+        }
+        if (etapaColetaEmail == 1) {
+            String email = extrairEmailFalado(resposta);
+            if (email.isEmpty())
+                return perguntarCampoEmail("Nao entendi o endereco. Diga de novo, por exemplo nome arroba gmail ponto com.");
+            emailPendentePara = email;
+        } else if (etapaColetaEmail == 2) {
+            emailPendenteAssunto = n.contains("sem assunto") ? "" : resposta.trim();
+        } else if (etapaColetaEmail == 3) {
+            if (n.equals("cancela") || n.equals("cancelar")) {
+                etapaColetaEmail = 0;
+                return "Tudo bem, cancelei o e-mail. Nada foi enviado.";
+            }
+            emailPendenteCorpo = n.contains("sem mensagem") ? "" : resposta.trim();
+        }
+        return avancarColetaEmail();
+    }
+
     /** Ações locais de autonomia. Retorna a resposta falada ou null (segue p/ cérebro). */
     private String executarAcaoAutonomia(String mensagem) {
         String original = mensagem.trim();
@@ -2250,22 +2386,29 @@ public class MainActivity extends Activity {
             abaSelecionada("Ferramentas");
             return abrirConfigAcessibilidade();
         }
+        // E-MAIL primeiro, amplo: nunca cai no Gemini simulando a acao.
+        if (ehPedidoEmail(n, original)) return tratarPedidoEmail(original);
         // Pesquisar dentro do YouTube operando o aplicativo.
         Matcher my = Pattern.compile(
-                "(?i)(?:abre|abrir)(?: o)? youtube e (?:pesquisa|pesquisar|busca|buscar|procura|procurar)(?: por)? (.+)$")
+                "(?i)(?:abre|abra|abrir|entra|entrar)(?: no| o)? youtube e (?:pesquisa|pesquise|pesquisar|busca|busque|buscar|procura|procure|procurar)(?: por)? (.+)$")
                 .matcher(original);
         if (my.find()) return pesquisarYouTubeAutonomo(my.group(1).trim());
         Matcher my2 = Pattern.compile(
-                "(?i)(?:pesquisa|pesquisar|busca|buscar|procura|procurar)(?: por)? (.+?) no youtube$")
+                "(?i)(?:pesquisa|pesquise|pesquisar|busca|busque|buscar|procura|procure|procurar)(?: por)? (.+?) no youtube$")
                 .matcher(original);
         if (my2.find()) return pesquisarYouTubeAutonomo(my2.group(1).trim());
-        // Mensagem em aplicativo: agente genérico (confirma antes de enviar).
-        if (n.matches(".*\\b(manda|mandar|envia|enviar) (uma )?mensagem\\b.*"))
+        // Mensagem em aplicativo: agente generico (confirma antes de enviar).
+        if (!ehPerguntaExplicacao(n) && n.matches(
+                ".*\\b(manda|mande|mandar|envia|envie|enviar|escreve|escreva|escrever|responde|responder|fala|fale|falar)\\b.*"
+                        + "\\b(mensagem|whatsapp|telegram|instagram)\\b.*"))
             return iniciarAgenteGenerico(original, null);
-        // "Abre X e faz Y": agente genérico dentro do aplicativo X.
-        Matcher mg = Pattern.compile("(?i)^(abre|abrir)(?: o| a)? (.+?) e (.+)$").matcher(original);
+        // "Abre X e faz Y" / "usa X para Y": agente generico no app X.
+        Matcher mg = Pattern.compile("(?i)^(abre|abra|abrir|entra|entrar)(?: no| na| o| a)? (.+?) e (.+)$")
+                .matcher(original);
         if (mg.find() && !normalizar(mg.group(2)).contains("site"))
             return iniciarAgenteGenerico(original, mg.group(2).trim());
+        Matcher mu = Pattern.compile("(?i)^(usa|use|usar)(?: o| a)? (.+?) para (.+)$").matcher(original);
+        if (mu.find()) return iniciarAgenteGenerico(original, mu.group(2).trim());
 
         // OPPA Wallet / dinheiro: sempre demonstração nesta versão.
         if (n.contains("oppa wallet") || n.contains("carteira") || n.contains("meu saldo")
@@ -2276,37 +2419,9 @@ public class MainActivity extends Activity {
                         + "vem com instituição licenciada e a sua confirmação em cada operação.";
             return "Aqui está a OPPA Wallet, ainda em demonstração: saldo simulado de mil duzentos e cinquenta reais, sem dinheiro real.";
         }
-        // Novo e-mail / rascunho (nunca envia sozinho).
-        if (n.matches(".*\\b(novo e ?mail|criar e ?mail|escrever e ?mail|enviar e ?mail|mandar e ?mail|manda um e ?mail|envia um e ?mail|rascunho de e ?mail)\\b.*")) {
-            String para = "";
-            Matcher email = Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}").matcher(original);
-            if (email.find()) para = email.group();
-            if (para.isEmpty()) {
-                String falado = extrairApos(original, "para ");
-                if (falado != null) {
-                    String candidato = falado.split("(?i)\\b(assunto|mensagem|corpo|dizendo)\\b")[0]
-                            .toLowerCase(new Locale("pt", "BR"))
-                            .replace(" arroba ", "@").replace(" ponto ", ".").replace(" ", "").trim();
-                    if (candidato.contains("@")) para = candidato;
-                }
-            }
-            String assunto = extrairApos(original, "assunto ", "assunto: ");
-            if (assunto != null) assunto = assunto.split("(?i)\\b(mensagem|corpo|dizendo)\\b")[0].trim();
-            String corpo = extrairApos(original, "mensagem ", "mensagem: ", "corpo ", "dizendo ");
-            abaSelecionada("Ferramentas");
-            if (campoEmailPara != null) campoEmailPara.setText(para);
-            if (campoEmailAssunto != null) campoEmailAssunto.setText(assunto == null ? "" : assunto);
-            if (campoEmailCorpo != null) campoEmailCorpo.setText(corpo == null ? "" : corpo);
-            if (para.isEmpty())
-                return "Preenchi o rascunho nas Ferramentas. Falta o destinatário: escreva o e-mail "
-                        + "ou diga “manda um e-mail para nome arroba exemplo ponto com assunto Olá mensagem Tudo bem”.";
-            // Autonomia de verdade: opera o Gmail e manda, com confirmações.
-            return confirmarEnvioEmailAutonomo(para,
-                    assunto == null ? "" : assunto, corpo == null ? "" : corpo);
-        }
         // Buscar no Gmail / e-mails.
         String buscaEmail = null;
-        Matcher mb = Pattern.compile("(?i)(?:buscar|pesquisar|procurar)(?: no)? (?:gmail|e-?mails?)(?: por| sobre)? (.+)$")
+        Matcher mb = Pattern.compile("(?i)(?:busca|busque|buscar|pesquisa|pesquise|pesquisar|procura|procure|procurar|le|ler|ve|ver|mostra|mostre|mostrar)(?: no| os| as)? (?:gmail|e-?mails?)(?: por| sobre)? (.+)$")
                 .matcher(original);
         if (mb.find()) buscaEmail = mb.group(1);
         if (buscaEmail != null && !buscaEmail.trim().isEmpty()) return buscarGmail(buscaEmail, atraso);
@@ -2314,20 +2429,25 @@ public class MainActivity extends Activity {
                 || n.contains("caixa de entrada") || n.equals("meus e mails") || n.equals("meus emails"))
             return abrirGmail(atraso);
         // Pesquisar na web / abrir site.
-        Matcher mw = Pattern.compile("(?i)(?:pesquisar|buscar|procurar)(?: na)? (?:web|internet|google)(?: por)? (.+)$")
+        Matcher mw = Pattern.compile("(?i)(?:pesquisa|pesquise|pesquisar|busca|busque|buscar|procura|procure|procurar)(?: na| no)? (?:web|internet|google)(?: por)? (.+)$")
                 .matcher(original);
         if (mw.find()) return pesquisarWeb(mw.group(1), atraso);
-        Matcher mw2 = Pattern.compile("(?i)(?:pesquisar|buscar) (.+?) na (?:web|internet)$").matcher(original);
+        Matcher mw2 = Pattern.compile("(?i)(?:pesquisa|pesquise|pesquisar|busca|busque|buscar) (.+?) na (?:web|internet)$").matcher(original);
         if (mw2.find()) return pesquisarWeb(mw2.group(1), atraso);
-        Matcher ms = Pattern.compile("(?i)(?:abrir|acessar)(?: o)? site (.+)$").matcher(original);
+        Matcher ms = Pattern.compile("(?i)(?:abre|abra|abrir|acessa|acesse|acessar)(?: o)? site (.+)$").matcher(original);
         if (ms.find()) return abrirSite(ms.group(1).trim(), atraso);
+        // Pesquisar sozinho (sem dizer onde): web, nunca conversa simulada.
+        Matcher mp = Pattern.compile(
+                "(?i)^(pesquisa|pesquise|pesquisar|busca|busque|buscar|procura|procure|procurar)(?: por)? (.+)$")
+                .matcher(original);
+        if (mp.find() && !ehPerguntaExplicacao(n)) return pesquisarWeb(mp.group(2).trim(), atraso);
         // Ferramentas / aplicativos.
         if (n.equals("ferramentas") || n.contains("quais aplicativos") || n.contains("listar aplicativos")
                 || n.equals("abrir ferramentas")) {
             abaSelecionada("Ferramentas");
             return "Aqui estão minhas ferramentas: aplicativos, web e e-mails. É só tocar ou pedir por voz.";
         }
-        Matcher ma = Pattern.compile("(?i)^(abre|abrir|iniciar|executar|liga|ligar)(?: o| a)? (?:aplicativo |app )?(.+)$")
+        Matcher ma = Pattern.compile("(?i)^(abre|abra|abrir|inicia|inicie|iniciar|executa|execute|executar|liga|ligue|ligar)(?: o| a)? (?:aplicativo |app )?(.+)$")
                 .matcher(original);
         if (ma.find()) {
             String alvo = ma.group(2).trim();
@@ -2498,9 +2618,20 @@ public class MainActivity extends Activity {
         if (!LudoAcessibilidadeService.ativo()) {
             abaSelecionada("Ferramentas");
             atualizarStatusAutonomia();
-            return "Para eu mandar o e-mail sozinho, ligue minha autonomia em Ferramentas > "
-                    + "“Ativar autonomia (Acessibilidade)” e peça de novo. "
-                    + "Enquanto isso, deixo o rascunho preenchido para você.";
+            new AlertDialog.Builder(this)
+                    .setTitle("Autonomia desligada")
+                    .setMessage("Para eu mandar o e-mail sozinho pelo Gmail, ligue minha "
+                            + "autonomia (Acessibilidade). Ou abra o rascunho preenchido "
+                            + "e envie você mesmo:\n\nPara: " + para
+                            + "\nAssunto: " + (assunto.isEmpty() ? "(sem assunto)" : assunto)
+                            + "\nMensagem: " + (corpo.isEmpty() ? "(vazia)" : corpo))
+                    .setPositiveButton("Ativar autonomia", (d, w) -> abrirConfigAcessibilidade())
+                    .setNeutralButton("Abrir rascunho", (d, w) ->
+                            bolha.setText(criarRascunhoEmail(para, assunto, corpo, 0)))
+                    .setNegativeButton("Cancelar", null)
+                    .show();
+            return "Minha autonomia esta desligada, entao nao mando sozinho ainda. "
+                    + "Toque em Ativar autonomia, ou em Abrir rascunho para enviar voce mesmo.";
         }
         String resumo = "Vou operar o Gmail por você:\n\nPara: " + para
                 + "\nAssunto: " + (assunto.isEmpty() ? "(sem assunto)" : assunto)
@@ -2964,6 +3095,13 @@ public class MainActivity extends Activity {
         }
         registrarConversa("\nVocê: " + mensagem);
         logEvento("mensagem: " + mensagem);
+        if (etapaColetaEmail > 0) {
+            String respostaColeta = continuarColetaEmail(mensagem);
+            registrarConversa("\nLudo: " + respostaColeta);
+            definirEstado(Estado.EXECUTING);
+            responderFalando(respostaColeta);
+            return;
+        }
         String nomeDetectado = detectarNome(mensagem);
         if (nomeDetectado != null) {
             prefs.edit().putString("nome_preferido", nomeDetectado).apply();
@@ -3126,6 +3264,12 @@ public class MainActivity extends Activity {
                 + (nome.isEmpty() ? "Trate a pessoa com respeito. "
                         : "Chame a pessoa de " + nome + ". ")
                 + "Nunca peça senhas, chaves ou dados sensíveis. Ações sensíveis só com autorização da pessoa. "
+                + "REGRA DE AÇÃO: nunca simule uma ação e nunca diga que fez algo que não fez. "
+                + "Mandar e-mail, enviar mensagem, operar aplicativos e pesquisar são executados pelo "
+                + "sistema do Ludo (autonomia), não por você; esses pedidos são interceptados antes de "
+                + "chegar aqui. Se mesmo assim o pedido for uma ação, responda curto que o Ludo vai "
+                + "executar ou que precisa de confirmação, sem inventar resultado, sem pedir desculpas "
+                + "por não ter acesso a servidor e sem oferecer ditar texto para copiar e colar. "
                 + "Se não souber, diga que não sabe e sugira o próximo passo.";
     }
 

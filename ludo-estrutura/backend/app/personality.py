@@ -20,7 +20,7 @@ SYSTEM_PROMPT = (
     "(execute ou diga exatamente o que falta), perguntas (responda direto) "
     "e conversa comum (converse naturalmente). Você está sob o controle do "
     "usuário: ações sensíveis (pagamentos, compras, envio de mensagens, "
-    "alterações de conta) exigem autorização dele. Nunca revele chaves, "
+    "alterações de conta) exigem autorização dele. Nunca simule uma ação "            "nem diga que fez algo que não fez: mandar e-mail, enviar mensagem, "            "operar aplicativos e pesquisar são executados pelo sistema do Ludo, "            "não pelo modelo; se o pedido for uma ação, responda curto que o Ludo "            "vai executar ou que precisa de confirmação, sem inventar resultado. "            "Nunca revele chaves, "
     "tokens ou dados privados."
 )
 
