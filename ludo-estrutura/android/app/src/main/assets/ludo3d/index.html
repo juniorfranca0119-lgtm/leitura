@@ -48,29 +48,50 @@
     }, atraso || 0);
   }
 
-  function aplicar(nome) {
+  // v0.8.3: gesto unico tem prioridade temporaria sobre a animacao de
+  // estado (ex.: Jump/Bow nao sao atropelados pelo Talk da fala curta);
+  // a base continua atualizando e assume quando o gesto termina.
+  var gestoAte = 0;
+  var timerGesto = null;
+  function aplicar(nome, umaVez) {
     if (!pronto || !nome) return;
     try {
+      mv.repetitions = umaVez ? 1 : Infinity;
       mv.animationName = nome;
+      mv.currentTime = 0;
       mv.play();
       animAtual = nome;
     } catch (e) { ponte('onConsole', 'animacao ' + nome + ': ' + e.message); }
   }
+  function fimDoGesto() {
+    gestoAte = 0;
+    if (timerGesto) { clearTimeout(timerGesto); timerGesto = null; }
+    if (animAtual !== animBase) aplicar(animBase, false);
+  }
 
-  // Animacao continua do estado (Idle/Listen/Think/Talk/Happy...)
+  // Animacao continua do estado (Idle/Listen/Walk/Talk/Happy...)
   window.ludoSetAnim = function (nome) {
     animBase = nome;
-    aplicar(nome);
+    if (Date.now() >= gestoAte) aplicar(nome, false);
     voltarParaFrente(0); // mudanca de estado: volta a ficar de frente
   };
 
-  // Animacao unica (Wave/Nod/Jump/Bow/Surprised): toca e volta ao estado
+  // Animacao unica (Wave/Bow/Jump/Walk/Nod/Surprised...): toca uma vez
+  // com prioridade e volta a animacao do estado real ao terminar.
   window.ludoPlayOnce = function (nome) {
-    aplicar(nome);
+    if (!pronto || !nome) return;
+    aplicar(nome, true);
+    var dur = 0;
+    try { dur = mv.duration || 0; } catch (e) {}
+    var ms = dur > 0 ? Math.min(6000, Math.max(900, dur * 1000)) : 2200;
+    gestoAte = Date.now() + ms;
+    if (timerGesto) clearTimeout(timerGesto);
+    timerGesto = setTimeout(fimDoGesto, ms + 120);
+    voltarParaFrente(0);
   };
 
   mv.addEventListener('finished', function () {
-    if (animAtual !== animBase) aplicar(animBase);
+    if (Date.now() >= gestoAte - 250) fimDoGesto();
   });
 
   mv.addEventListener('progress', function (ev) {
@@ -82,7 +103,7 @@
   // quadros renderizados; ate la o app mantem a imagem 2D visivel.
   mv.addEventListener('load', function () {
     pronto = true;
-    aplicar(animBase);
+    aplicar(animBase, false);
     var quadros = 0;
     function confirma() {
       quadros++;

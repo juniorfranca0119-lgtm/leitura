@@ -211,7 +211,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         prefs = getSharedPreferences("ludo", MODE_PRIVATE);
-        logEvento("app abriu (0.8.2); reconhecedor disponivel="
+        logEvento("app abriu (0.8.3); reconhecedor disponivel="
                 + SpeechRecognizer.isRecognitionAvailable(this)
                 + "; microfone=" + (temPermissaoMic() ? "liberado" : "bloqueado"));
         conversaId = prefs.getInt("conversation_id", -1);
@@ -363,7 +363,7 @@ public class MainActivity extends Activity {
         marca.setLetterSpacing(0.06f);
         marca.setIncludeFontPadding(false);
         titulos.addView(marca);
-        TextView subtitulo = texto("Ludo — Seu Assistente Pessoal Inteligente · v0.8.2", 12.5f, COR_SUAVE, false);
+        TextView subtitulo = texto("Ludo — Seu Assistente Pessoal Inteligente · v0.8.3", 12.5f, COR_SUAVE, false);
         subtitulo.setIncludeFontPadding(false);
         titulos.addView(subtitulo);
         topo.addView(titulos, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -866,7 +866,7 @@ public class MainActivity extends Activity {
             case LISTENING: anim = "Listen"; break;
             case THINKING: anim = "Think"; break;
             case SPEAKING: anim = "Talk"; break;
-            case EXECUTING: anim = "Think"; break;
+            case EXECUTING: anim = "Walk"; break; // v0.8.3: tarefa em andamento
             case SUCCESS: anim = "Happy"; break;
             case HAPPY: anim = "Happy"; break;
             case CURIOUS: anim = "Surprised"; break;
@@ -888,6 +888,47 @@ public class MainActivity extends Activity {
         String nome = nomePreferido();
         responderFalando(nome.isEmpty() ? "Oi! Eu sou o Ludo. O que vamos fazer?"
                 : "Oi, " + nome + "! O que vamos fazer?");
+    }
+
+    // v0.8.3: comandos diretos de gesto (voz/texto). Retorna
+    // {animacao, fala curta} ou null. Frases curtas de comando; pergunta
+    // de explicacao ("como voce pula?") segue conversa normal.
+    private String[] gestoDireto(String mensagem) {
+        String n = " " + normalizar(mensagem).replaceAll("[^a-z0-9 ]", " ")
+                .replaceAll(" +", " ").trim() + " ";
+        if (n.contains(" como ") || n.contains(" porque ") || n.contains(" por que ")
+                || n.contains(" o que ")) return null;
+        String nome = nomePreferido();
+        String voc = nome.isEmpty() ? "" : ", " + nome;
+        if (n.contains(" reverencia ") || n.contains(" reverencia")) 
+            return new String[]{"Bow", "Com todo o respeito" + voc + "!"};
+        if (n.matches(".*\\b(pula|pule|pular|salta|salte|saltar)\\b.*"))
+            return new String[]{"Jump", "Uhuu! Pulei" + voc + "!"};
+        if (n.matches(".*\\b(anda|ande|andar|caminha|caminhe|caminhar)\\b.*"))
+            return new String[]{"Walk", "Vamos nessa" + voc + "! Um passo de cada vez."};
+        if (n.matches(".*\\b(comemora|comemore|comemorar|feliz|alegria)\\b.*"))
+            return new String[]{"Happy", "Que alegria" + voc + "!"};
+        if (n.matches(".*\\b(surpreso|surpresa|espantado|espanto)\\b.*"))
+            return new String[]{"Surprised", "Uau" + voc + "! Que surpresa!"};
+        if (n.matches(".*\\b(concorda|concorde|concordar)\\b.*")
+                || n.contains(" acena que sim "))
+            return new String[]{"Nod", "Isso mesmo" + voc + ", concordo!"};
+        if (n.matches(".*\\b(nega|negue|negar)\\b.*")
+                || n.contains(" acena que nao "))
+            return new String[]{"ShakeHead", "Nao, nao" + voc + "!"};
+        if (n.matches(".*\\b(acena|acene|acenar|da tchau|diga oi)\\b.*"))
+            return new String[]{"Wave", "Oi" + voc + "! Que bom te ver!"};
+        if (n.matches(".*\\b(pensa|pense|pensar)\\b.*"))
+            return new String[]{"Think", "Hmm... deixa eu pensar" + voc + "."};
+        return null;
+    }
+
+    private boolean ehSaudacao(String mensagem) {
+        String n = " " + normalizar(mensagem).replaceAll("[^a-z0-9 ]", " ")
+                .replaceAll(" +", " ").trim() + " ";
+        return n.trim().equals("oi") || n.trim().equals("ola")
+                || n.contains(" bom dia ") || n.contains(" boa tarde ")
+                || n.contains(" boa noite ");
     }
 
     // ------------------------------------------------------------- Ludo 3D
@@ -978,6 +1019,8 @@ public class MainActivity extends Activity {
                         logEvento("Ludo 3D pronto; animacoes=" + animacoes);
                         animar3dPorEstado(estado);
                         tocarAnimacao3d("Wave");
+                        // v0.8.3: reverencia logo apos o aceno de abertura
+                        ui.postDelayed(() -> tocarAnimacao3d("Bow"), 2200);
                         atualizarDiagnostico();
                     });
                 }
@@ -1100,7 +1143,7 @@ public class MainActivity extends Activity {
         eventos.add(hora + " " + evento);
         while (eventos.size() > 60) eventos.remove(0);
         if (diag3d != null) {
-            diag3d.setText("👽 Ludo 3D: " + estado3d + " · v0.8.2");
+            diag3d.setText("👽 Ludo 3D: " + estado3d + " · v0.8.3");
             diag3d.setTextColor(ludo3dPronto ? Color.rgb(140, 255, 190) : Color.rgb(255, 210, 140));
         }
         if (diagCopiavel != null) diagCopiavel.setText(textoDiagnostico());
@@ -1108,7 +1151,7 @@ public class MainActivity extends Activity {
 
     private String textoDiagnostico() {
         StringBuilder sb = new StringBuilder();
-        sb.append("Diagnóstico Ludo 0.8.2\n");
+        sb.append("Diagnóstico Ludo 0.8.3\n");
         sb.append("Ludo 3D: ").append(estado3d).append("\n");
         sb.append("Ativação offline (Vosk pt): ").append(estadoWake).append("\n");
         sb.append("Microfone: ").append(temPermissaoMic() ? "liberado" : "BLOQUEADO").append("\n");
@@ -2737,6 +2780,7 @@ public class MainActivity extends Activity {
         registrarPasso(mensagem);
         cancelarNotificacaoTarefa();
         definirEstado(sucesso ? Estado.SUCCESS : Estado.ERROR);
+        if (sucesso) tocarAnimacao3d("Jump"); // v0.8.3: comemora tarefa feita
         registrarConversa("\nLudo: " + mensagem);
         responderFalando(mensagem);
         atualizarStatusAutonomia();
@@ -3325,6 +3369,16 @@ public class MainActivity extends Activity {
             responderFalando(respostaColeta);
             return;
         }
+        // v0.8.3: gestos diretos executam animacao + fala curta,
+        // nunca caem no Gemini nem na autonomia.
+        String[] gesto = gestoDireto(mensagem);
+        if (gesto != null) {
+            tocarAnimacao3d(gesto[0]);
+            registrarConversa("\nLudo: " + gesto[1]);
+            definirEstado(Estado.HAPPY);
+            responderFalando(gesto[1]);
+            return;
+        }
         String nomeDetectado = detectarNome(mensagem);
         if (nomeDetectado != null) {
             prefs.edit().putString("nome_preferido", nomeDetectado).apply();
@@ -3339,6 +3393,7 @@ public class MainActivity extends Activity {
         }
         String local = comandoLocal(mensagem, nomeDetectado);
         if (local != null) {
+            if (ehSaudacao(mensagem)) tocarAnimacao3d("Bow"); // v0.8.3
             registrarConversa("\nLudo: " + local);
             definirEstado(Estado.HAPPY);
             responderFalando(local);

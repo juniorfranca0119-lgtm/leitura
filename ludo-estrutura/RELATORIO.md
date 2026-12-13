@@ -818,3 +818,29 @@ presente), JS validado com node --check. Baseline 0.8.1 guardada em
 ambiente — roteiro: instalar por cima, abrir (Ludo 3D de frente,
 acenando), arrastar para girar e soltar (volta de frente), falar
 "que horas são" (Talk de frente).
+
+## 0.8.3 — Gestos restantes do Ludo 3D
+Aprovado pelo Senhor Jun aproveitar Jump/Bow/Walk. Jump ao encerrar
+tarefa autônoma com sucesso; Bow após o Wave de abertura e em
+saudações (oi/olá/bom dia/boa tarde); Walk como animação do estado
+EXECUTING (tarefa/transição em andamento), voltando ao estado real
+depois. Comandos diretos de voz/texto antes de autonomia/Gemini:
+acena (Wave), pula (Jump), anda (Walk), reverência (Bow),
+feliz/comemora (Happy), surpreso (Surprised), concorda (Nod),
+nega (ShakeHead), pensa (Think) — animação + fala curta, sem cair
+no Gemini; pergunta de explicação segue conversa. No index.html,
+gesto único (ludoPlayOnce) toca uma vez (repetitions=1) com
+prioridade temporária sobre a animação de estado (não é atropelado
+pelo Talk da fala curta) e volta à base ao terminar (finished ou
+timeout pela duração); orientação de frente (90deg) e fallback 2D
+preservados. Versão v0.8.3 visível na tela. APK 0.8.3
+(versionCode 24), 46.816.487 bytes, SHA-256
+97ad3d6d055d87f68c6d491ac4459f2d639cbefee74a30730275688ad9b05b89,
+assinatura v2/v3 verificada (mesmo certificado 5aa340b5…d597dcc,
+instala por cima), dex com gestoDireto/Jump/Walk e sem AndroidX,
+assets ludo3d conferidos, JS validado com node --check. Baseline
+0.8.2 guardada em ~/workspace/ludo-0.8.2-baseline.apk. NÃO testado
+em aparelho neste ambiente — roteiro: instalar por cima, abrir
+(Wave + Bow de frente), dizer "pula", "anda", "faz reverência",
+"acena", "comemora", "concorda", "nega"; mandar uma tarefa simples
+e ver Jump no sucesso e Walk durante a execução.
