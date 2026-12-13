@@ -772,3 +772,29 @@ JS validado com node --check. NÃO testado em aparelho neste ambiente —
 roteiro: instalar por cima, abrir e esperar o 3D aparecer acenando
 (diagnóstico "Ludo 3D: pronto"), tocar nele, arrastar para girar, falar
 "que horas são" (Talk) e dizer "Ludo!" com ativação ligada (Listen).
+
+## 0.8.1 — Correção do carregamento 3D (módulo ES x file://)
+Evidência no aparelho (v0.8.0): diagnóstico "Ludo 3D: imagem 2D (tempo
+esgotado ao carregar)", personagem continuou 2D. Causa: o
+model-viewer.min.js é um módulo ES (export{...}) e o Chromium bloqueia
+módulo ES servido de file:// por CORS (origem opaca) — o script nunca
+executava, sem erro visível, até o timeout de 15s. Correção (uma
+variável, fallback 2D mantido): index.html/JS/GLB servidos dos assets
+por origem HTTPS virtual interceptada no app
+(https://ludo.local/ludo3d/, shouldInterceptRequest, offline, mesma
+origem, sem cópia ao armazenamento interno); WebView visível com alpha
+0 e aceleração de hardware (INVISIBLE pode não renderizar WebGL), 2D
+só some após load + primeira animação com quadros renderizados;
+timeout 30s com estado "carregando 3D... (etapa/%)"; console JS,
+erros de WebView e progresso capturados no diagnóstico/eventos
+copiáveis para o próximo print ser conclusivo. Versão v0.8.1 visível
+na tela. APK 0.8.1 (versionCode 22), 46.812.391 bytes, SHA-256
+8f9dea4de9cf3aeb96e2b3403ea6d55e834d8db799f799c39ecb37e05f7f702f,
+assinatura v2/v3 verificada (mesmo certificado 5aa340b5…d597dcc,
+instala por cima), dex sem AndroidX, assets ludo3d conferidos no APK,
+JS inline e módulo validados com node --check, hardwareAccelerated
+conferido no manifesto do APK. Baseline 0.8.0 guardada em
+~/workspace/ludo-0.8.0-baseline.apk. NÃO testado em aparelho neste
+ambiente — roteiro: instalar por cima, abrir e aguardar até 30s
+(diagnóstico "carregando 3D... (modelo %)" → "pronto" e Wave); se
+continuar 2D, o diagnóstico/eventos mostram o console JS exato.

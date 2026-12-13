@@ -20,7 +20,7 @@ if [ "$MODO" = "minimo" ]; then
 else
   SRC=$APP/java/br/com/oppa/MainActivity.java
   SAIDA=$HOME/workspace/ludo.apk
-  VCODE=20; VNAME=0.7.1
+  VCODE=22; VNAME=0.8.1
 fi
 
 # 1) Recursos do app (sem recursos de biblioteca: nao ha biblioteca)
@@ -48,7 +48,7 @@ $BT/aapt2 link \
   --java $W/gen \
   --version-code $VCODE --version-name $VNAME \
   --min-sdk-version 26 --target-sdk-version 35 \
-  -A $W/assets \
+  -A $W/assets -A $APP/assets \
   $W/res/app.zip
 echo "LINK OK"
 grep -E "ludo_personagem|ic_launcher" $W/gen/br/com/oppa/R.java | head -4
@@ -78,7 +78,7 @@ cp $W/vosk-aar/jni/arm64-v8a/libvosk.so $W/jna-aar/jni/arm64-v8a/libjnidispatch.
 cp $W/vosk-aar/jni/armeabi-v7a/libvosk.so $W/jna-aar/jni/armeabi-v7a/libjnidispatch.so $W/lib/armeabi-v7a/
 cd $W && zip -q -r $W/unsigned.apk lib && cd /
 $BT/zipalign -f -p 4 $W/unsigned.apk $W/aligned.apk
-$BT/apksigner sign --ks $HOME/workspace/tools/<SUA_KEYSTORE>.keystore --ks-pass pass:<SENHA_DA_SUA_KEYSTORE> \
+$BT/apksigner sign --ks $HOME/workspace/tools/oppa-debug.keystore --ks-pass pass:<SENHA_DA_SUA_KEYSTORE> \
   --key-pass pass:<SENHA_DA_SUA_KEYSTORE> --out "$SAIDA" $W/aligned.apk
 $BT/apksigner verify --verbose "$SAIDA" | head -6
 $BT/aapt dump badging "$SAIDA" | head -6

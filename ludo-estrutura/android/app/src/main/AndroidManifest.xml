@@ -49,7 +49,8 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.OPPA"
         android:extractNativeLibs="true"
-        android:usesCleartextTraffic="true">
+        android:usesCleartextTraffic="true"
+        android:hardwareAccelerated="true">
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -52,7 +52,11 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -68,6 +72,7 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.util.HashMap;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -119,7 +124,8 @@ public class MainActivity extends Activity {
     // se falhar no aparelho, a imagem 2D continua (fallback automatico).
     private WebView web3d;
     private boolean ludo3dPronto = false;
-    private String estado3d = "carregando";
+    private String estado3d = "carregando 3D...";
+    private String ultimoConsole3d = "";
     private TextView diag3d;
     private MicView botaoMic;
     private Switch escutaLudo;
@@ -205,7 +211,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         prefs = getSharedPreferences("ludo", MODE_PRIVATE);
-        logEvento("app abriu (0.8.0); reconhecedor disponivel="
+        logEvento("app abriu (0.8.1); reconhecedor disponivel="
                 + SpeechRecognizer.isRecognitionAvailable(this)
                 + "; microfone=" + (temPermissaoMic() ? "liberado" : "bloqueado"));
         conversaId = prefs.getInt("conversation_id", -1);
@@ -357,7 +363,7 @@ public class MainActivity extends Activity {
         marca.setLetterSpacing(0.06f);
         marca.setIncludeFontPadding(false);
         titulos.addView(marca);
-        TextView subtitulo = texto("Ludo — Seu Assistente Pessoal Inteligente · v0.8.0", 12.5f, COR_SUAVE, false);
+        TextView subtitulo = texto("Ludo — Seu Assistente Pessoal Inteligente · v0.8.1", 12.5f, COR_SUAVE, false);
         subtitulo.setIncludeFontPadding(false);
         titulos.addView(subtitulo);
         topo.addView(titulos, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -391,7 +397,9 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         web3d = new WebView(this);
         web3d.setBackgroundColor(Color.TRANSPARENT);
-        web3d.setVisibility(View.INVISIBLE); // so aparece com o modelo carregado
+        web3d.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        web3d.setAlpha(0f); // renderiza, mas so aparece apos load+animacao
+        web3d.setVisibility(View.VISIBLE);
         web3d.setContentDescription("Ludo 3D — toque para acenar, arraste para girar");
         palcoBox.addView(web3d, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -886,47 +894,85 @@ public class MainActivity extends Activity {
     // Rota: WebView local offline + model-viewer (BSD-3) embutido + GLB em
     // assets, copiado para o armazenamento interno na primeira abertura.
     // Qualquer falha mantem a imagem 2D; a abertura nunca trava por causa 3D.
-    private void iniciarLudo3d() {
-        new Thread(() -> {
-            try {
-                File dir = new File(getFilesDir(), "ludo3d");
-                if (!dir.exists()) dir.mkdirs();
-                for (String nome : new String[]{"index.html", "model-viewer.min.js", "ludo.glb"}) {
-                    File destino = new File(dir, nome);
-                    long esperado = -1;
-                    try (InputStream in = getAssets().open("ludo3d/" + nome)) {
-                        esperado = in.available();
-                    } catch (Throwable ignored) { }
-                    if (destino.exists() && esperado > 0 && destino.length() == esperado) continue;
-                    try (InputStream in = getAssets().open("ludo3d/" + nome);
-                         OutputStream out = new FileOutputStream(destino)) {
-                        byte[] buf = new byte[65536];
-                        int n;
-                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                    }
-                }
-                File index = new File(dir, "index.html");
-                ui.post(() -> carregarLudo3d(index));
-            } catch (Throwable t) {
-                ui.post(() -> falharLudo3d("copia do modelo: " + t.getMessage()));
-            }
-        }).start();
-    }
+    // v0.8.1: o model-viewer e um modulo ES (export{...}); o Chromium
+    // bloqueia modulo ES servido de file:// por CORS (origem opaca), o
+    // script nunca executava e so restava o timeout, sem erro visivel.
+    // Correcao: servir index.html/JS/GLB dos assets por uma origem HTTPS
+    // virtual interceptada aqui (shouldInterceptRequest), tudo offline e
+    // mesma origem, sem copiar para o armazenamento interno.
+    private static final String ORIGEM_3D = "https://ludo.local/ludo3d/";
 
-    private void carregarLudo3d(File index) {
+    private void iniciarLudo3d() {
+        estado3d = "carregando 3D...";
+        atualizarDiagnostico();
         try {
             WebSettings ws = web3d.getSettings();
             ws.setJavaScriptEnabled(true);
             ws.setDomStorageEnabled(true);
-            ws.setAllowFileAccess(true);
+            ws.setAllowFileAccess(false);
+            ws.setAllowContentAccess(false);
             ws.setMediaPlaybackRequiresUserGesture(false);
-            web3d.setWebChromeClient(new WebChromeClient());
-            web3d.setWebViewClient(new WebViewClient());
+            ws.setLoadWithOverviewMode(true);
+            ws.setUseWideViewPort(true);
+            web3d.setWebChromeClient(new WebChromeClient() {
+                @Override public boolean onConsoleMessage(ConsoleMessage cm) {
+                    String msg = cm.messageLevel() + ": " + cm.message()
+                            + " (" + cm.sourceId() + ":" + cm.lineNumber() + ")";
+                    ui.post(() -> registrarConsole3d(msg));
+                    return true;
+                }
+            });
+            web3d.setWebViewClient(new WebViewClient() {
+                @Override public WebResourceResponse shouldInterceptRequest(
+                        WebView view, WebResourceRequest req) {
+                    String url = req.getUrl() == null ? "" : req.getUrl().toString();
+                    if (!url.startsWith(ORIGEM_3D)) return null;
+                    String nome = url.substring(ORIGEM_3D.length());
+                    int q = nome.indexOf('?');
+                    if (q >= 0) nome = nome.substring(0, q);
+                    if (!nome.equals("index.html") && !nome.equals("model-viewer.min.js")
+                            && !nome.equals("ludo.glb")) {
+                        return new WebResourceResponse("text/plain", "utf-8", 404,
+                                "Not Found", null, null);
+                    }
+                    try {
+                        String mime = nome.endsWith(".html") ? "text/html"
+                                : nome.endsWith(".js") ? "text/javascript"
+                                : "model/gltf-binary";
+                        HashMap<String, String> cab = new HashMap<>();
+                        cab.put("Access-Control-Allow-Origin", "*");
+                        cab.put("Cache-Control", "no-store");
+                        return new WebResourceResponse(mime, "utf-8", 200, "OK", cab,
+                                getAssets().open("ludo3d/" + nome));
+                    } catch (Throwable t) {
+                        final String nomeF = nome;
+                        final Throwable erroF = t;
+                        ui.post(() -> registrarConsole3d("asset 3D falhou: " + nomeF + " " + erroF));
+                        return new WebResourceResponse("text/plain", "utf-8", 500,
+                                "Erro", null, null);
+                    }
+                }
+                @Override public void onReceivedError(WebView view, WebResourceRequest req,
+                        WebResourceError erro) {
+                    String msg = "erro WebView " + erro.getErrorCode() + " "
+                            + erro.getDescription() + " em " + req.getUrl();
+                    ui.post(() -> registrarConsole3d(msg));
+                }
+                @Override public void onPageFinished(WebView view, String url) {
+                    ui.post(() -> {
+                        if (!ludo3dPronto) {
+                            estado3d = "carregando 3D... (pagina ok, aguardando modelo)";
+                            atualizarDiagnostico();
+                        }
+                    });
+                }
+            });
             web3d.addJavascriptInterface(new Object() {
                 @JavascriptInterface public void onReady(String animacoes) {
                     ui.post(() -> {
                         ludo3dPronto = true;
                         estado3d = "pronto";
+                        web3d.setAlpha(1f);
                         web3d.setVisibility(View.VISIBLE);
                         palco.setMostrarPersonagem(false);
                         logEvento("Ludo 3D pronto; animacoes=" + animacoes);
@@ -934,6 +980,17 @@ public class MainActivity extends Activity {
                         tocarAnimacao3d("Wave");
                         atualizarDiagnostico();
                     });
+                }
+                @JavascriptInterface public void onProgresso(String etapa) {
+                    ui.post(() -> {
+                        if (!ludo3dPronto) {
+                            estado3d = "carregando 3D... (" + etapa + ")";
+                            atualizarDiagnostico();
+                        }
+                    });
+                }
+                @JavascriptInterface public void onConsole(String msg) {
+                    ui.post(() -> registrarConsole3d(msg));
                 }
                 @JavascriptInterface public void onError(String erro) {
                     ui.post(() -> falharLudo3d(erro));
@@ -950,20 +1007,36 @@ public class MainActivity extends Activity {
                 }
                 return false;
             });
-            web3d.loadUrl("file://" + index.getAbsolutePath());
-            // Se nao carregar em 15s, fica a imagem 2D (sem travar nada)
+            logEvento("Ludo 3D carregando de " + ORIGEM_3D + "index.html (assets offline)");
+            web3d.loadUrl(ORIGEM_3D + "index.html");
+            // 30s: GLB de 6 MB + texturas em aparelho modesto; o 2D fica
+            // visivel o tempo todo ate o modelo confirmar load+animacao.
             ui.postDelayed(() -> {
-                if (!ludo3dPronto) falharLudo3d("tempo esgotado ao carregar");
-            }, 15000);
+                if (!ludo3dPronto) {
+                    String extra = ultimoConsole3d.isEmpty() ? ""
+                            : "; ultimo console: " + ultimoConsole3d;
+                    falharLudo3d("tempo esgotado ao carregar (30s)" + extra);
+                }
+            }, 30000);
         } catch (Throwable t) {
             falharLudo3d(String.valueOf(t.getMessage()));
         }
     }
 
+    // Console/JS do 3D vai para o diagnostico (print conclusivo) sem
+    // derrubar o 2D por aviso isolado.
+    private void registrarConsole3d(String msg) {
+        if (msg == null) return;
+        String curto = msg.length() > 220 ? msg.substring(0, 220) + "..." : msg;
+        ultimoConsole3d = curto;
+        logEvento("console 3D: " + curto);
+        if (!ludo3dPronto) atualizarDiagnostico();
+    }
+
     private void falharLudo3d(String motivo) {
         if (ludo3dPronto) return;
         estado3d = "imagem 2D (" + motivo + ")";
-        if (web3d != null) web3d.setVisibility(View.INVISIBLE);
+        if (web3d != null) { web3d.setAlpha(0f); web3d.setVisibility(View.INVISIBLE); }
         if (palco != null) palco.setMostrarPersonagem(true);
         logEvento("Ludo 3D nao carregou, usando imagem 2D: " + motivo);
         atualizarDiagnostico();
@@ -1027,7 +1100,7 @@ public class MainActivity extends Activity {
         eventos.add(hora + " " + evento);
         while (eventos.size() > 60) eventos.remove(0);
         if (diag3d != null) {
-            diag3d.setText("👽 Ludo 3D: " + estado3d + " · v0.8.0");
+            diag3d.setText("👽 Ludo 3D: " + estado3d + " · v0.8.1");
             diag3d.setTextColor(ludo3dPronto ? Color.rgb(140, 255, 190) : Color.rgb(255, 210, 140));
         }
         if (diagCopiavel != null) diagCopiavel.setText(textoDiagnostico());
@@ -1035,7 +1108,8 @@ public class MainActivity extends Activity {
 
     private String textoDiagnostico() {
         StringBuilder sb = new StringBuilder();
-        sb.append("Diagnóstico Ludo 0.6.0\n");
+        sb.append("Diagnóstico Ludo 0.8.1\n");
+        sb.append("Ludo 3D: ").append(estado3d).append("\n");
         sb.append("Ativação offline (Vosk pt): ").append(estadoWake).append("\n");
         sb.append("Microfone: ").append(temPermissaoMic() ? "liberado" : "BLOQUEADO").append("\n");
         sb.append("Reconhecedor de voz no aparelho: ")
