@@ -211,7 +211,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         prefs = getSharedPreferences("ludo", MODE_PRIVATE);
-        logEvento("app abriu (0.8.1); reconhecedor disponivel="
+        logEvento("app abriu (0.8.2); reconhecedor disponivel="
                 + SpeechRecognizer.isRecognitionAvailable(this)
                 + "; microfone=" + (temPermissaoMic() ? "liberado" : "bloqueado"));
         conversaId = prefs.getInt("conversation_id", -1);
@@ -363,7 +363,7 @@ public class MainActivity extends Activity {
         marca.setLetterSpacing(0.06f);
         marca.setIncludeFontPadding(false);
         titulos.addView(marca);
-        TextView subtitulo = texto("Ludo — Seu Assistente Pessoal Inteligente · v0.8.1", 12.5f, COR_SUAVE, false);
+        TextView subtitulo = texto("Ludo — Seu Assistente Pessoal Inteligente · v0.8.2", 12.5f, COR_SUAVE, false);
         subtitulo.setIncludeFontPadding(false);
         titulos.addView(subtitulo);
         topo.addView(titulos, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -894,7 +894,7 @@ public class MainActivity extends Activity {
     // Rota: WebView local offline + model-viewer (BSD-3) embutido + GLB em
     // assets, copiado para o armazenamento interno na primeira abertura.
     // Qualquer falha mantem a imagem 2D; a abertura nunca trava por causa 3D.
-    // v0.8.1: o model-viewer e um modulo ES (export{...}); o Chromium
+    // v0.8.2: o model-viewer e um modulo ES (export{...}); o Chromium
     // bloqueia modulo ES servido de file:// por CORS (origem opaca), o
     // script nunca executava e so restava o timeout, sem erro visivel.
     // Correcao: servir index.html/JS/GLB dos assets por uma origem HTTPS
@@ -1100,7 +1100,7 @@ public class MainActivity extends Activity {
         eventos.add(hora + " " + evento);
         while (eventos.size() > 60) eventos.remove(0);
         if (diag3d != null) {
-            diag3d.setText("👽 Ludo 3D: " + estado3d + " · v0.8.1");
+            diag3d.setText("👽 Ludo 3D: " + estado3d + " · v0.8.2");
             diag3d.setTextColor(ludo3dPronto ? Color.rgb(140, 255, 190) : Color.rgb(255, 210, 140));
         }
         if (diagCopiavel != null) diagCopiavel.setText(textoDiagnostico());
@@ -1108,7 +1108,7 @@ public class MainActivity extends Activity {
 
     private String textoDiagnostico() {
         StringBuilder sb = new StringBuilder();
-        sb.append("Diagnóstico Ludo 0.8.1\n");
+        sb.append("Diagnóstico Ludo 0.8.2\n");
         sb.append("Ludo 3D: ").append(estado3d).append("\n");
         sb.append("Ativação offline (Vosk pt): ").append(estadoWake).append("\n");
         sb.append("Microfone: ").append(temPermissaoMic() ? "liberado" : "BLOQUEADO").append("\n");

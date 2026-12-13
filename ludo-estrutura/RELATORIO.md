@@ -798,3 +798,23 @@ conferido no manifesto do APK. Baseline 0.8.0 guardada em
 ambiente — roteiro: instalar por cima, abrir e aguardar até 30s
 (diagnóstico "carregando 3D... (modelo %)" → "pronto" e Wave); se
 continuar 2D, o diagnóstico/eventos mostram o console JS exato.
+
+## 0.8.2 — Ludo 3D de frente
+Evidência no aparelho (v0.8.1): 3D pronto e renderizando, mas de perfil
+(modelo GLB com a frente voltada para +X; camera-orbit theta=0 mostrava
+a lateral). Correção (uma variável): camera-orbit inicial
+"90deg 82deg auto" no index.html do model-viewer, enquadramento
+mantido (field-of-view 32deg, sem cortar antenas/pés no print).
+Arrastar continua girando; ao soltar, após 1,2s a câmera retorna
+suavemente para a frente (mv.cameraOrbit), e mudança de animação de
+estado também retorna à frente. Fallback 2D, voz, Vosk, cérebro e
+autonomia intactos. Versão v0.8.2 visível na tela. APK 0.8.2
+(versionCode 23), 46.812.391 bytes, SHA-256
+9b1d4eace5647a441f50e2ed0db34bd58239d57df56c19c3db2af45e02a6630c,
+assinatura v2/v3 verificada (mesma chave, instala por cima), dex sem
+AndroidX, assets ludo3d conferidos no APK (camera-orbit 90deg
+presente), JS validado com node --check. Baseline 0.8.1 guardada em
+~/workspace/ludo-0.8.1-baseline.apk. NÃO testado em aparelho neste
+ambiente — roteiro: instalar por cima, abrir (Ludo 3D de frente,
+acenando), arrastar para girar e soltar (volta de frente), falar
+"que horas são" (Talk de frente).
