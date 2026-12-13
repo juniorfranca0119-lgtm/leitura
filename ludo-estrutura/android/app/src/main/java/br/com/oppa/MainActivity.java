@@ -73,6 +73,8 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -207,6 +209,32 @@ public class MainActivity extends Activity {
     private boolean voskPreparando = false;
     private boolean voskFalhou = false;
     private String estadoWake = "desligado";
+
+    // v0.9.0: roteador de intencoes + maquina de estados de voz +
+    // orquestrador de autonomia como classes proprias (testaveis).
+    private final IntentRouter roteador = new IntentRouter();
+    private VoiceStateMachine maquinaVoz;
+    private final AutonomyOrchestrator orquestrador = new AutonomyOrchestrator();
+    private boolean confirmacaoPendente = false;
+    private String ultimaDecisaoRoteador = "nenhuma";
+    private int processamentoGeracao = 0;
+    private TextView diagSubsistemas;
+    private final Map<String, String[]> subsistemas = new LinkedHashMap<>();
+    {
+        subsistemas.put("Vosk", new String[]{"desligado", "nenhum"});
+        subsistemas.put("SpeechRecognizer", new String[]{"parado", "nenhum"});
+        subsistemas.put("TTS", new String[]{"nao iniciado", "nenhum"});
+        subsistemas.put("Gemini", new String[]{"nao testado", "nenhum"});
+        subsistemas.put("Acessibilidade", new String[]{"desligada", "nenhum"});
+        subsistemas.put("WebView 3D", new String[]{"carregando", "nenhum"});
+    }
+
+    private void registrarSubsistema(String nome, String estadoSub, String erro) {
+        String[] atual = subsistemas.get(nome);
+        if (atual == null) return;
+        if (estadoSub != null) atual[0] = estadoSub;
+        if (erro != null) atual[1] = erro;
+    }
     private final boolean[] apitosSilenciados = new boolean[2];
     private long inicioAnim = System.currentTimeMillis();
 
@@ -215,10 +243,11 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         prefs = getSharedPreferences("ludo", MODE_PRIVATE);
-        logEvento("app abriu (0.8.4); reconhecedor disponivel="
+        logEvento("app abriu (0.9.0); reconhecedor disponivel="
                 + SpeechRecognizer.isRecognitionAvailable(this)
                 + "; microfone=" + (temPermissaoMic() ? "liberado" : "bloqueado"));
         conversaId = prefs.getInt("conversation_id", -1);
+        maquinaVoz = criarMaquinaVoz();
         try {
             setContentView(montarTela());
         } catch (Throwable t) {
@@ -239,6 +268,9 @@ public class MainActivity extends Activity {
         animar();
         atualizarDiagnostico();
         garantirTts(() -> atualizarDiagnostico());
+        maquinaVoz.setContinuousConversation(
+                prefs.getBoolean("continua_optin", false));
+        maquinaVoz.setWakeEnabled(prefs.getBoolean("escuta_ludo_optin", false));
         mostrarOuvido(escutaLudo.isChecked()
                 ? "Aguardando você dizer “Ludo”…"
                 : "Toque no microfone e fale.");
@@ -250,13 +282,18 @@ public class MainActivity extends Activity {
         super.onResume();
         if (web3d != null) web3d.onResume();
         emPrimeiroPlano = true;
+        if (maquinaVoz != null) {
+            maquinaVoz.setActivityForeground(true);
+            if (escutaLudo != null) maquinaVoz.setWakeEnabled(escutaLudo.isChecked());
+            if (conversaContinua != null)
+                maquinaVoz.setContinuousConversation(conversaContinua.isChecked());
+        }
         atualizarDiagnostico();
         atualizarStatusAutonomia();
         if (getIntent() != null && getIntent().getBooleanExtra("parar_tarefa", false)) {
             getIntent().removeExtra("parar_tarefa");
             pararTarefa("você tocou em parar");
         }
-        if (escutaLudo != null && escutaLudo.isChecked()) agendarReinicio(600);
     }
 
     @Override
@@ -273,6 +310,8 @@ public class MainActivity extends Activity {
     protected void onPause() {
         if (web3d != null) web3d.onPause();
         emPrimeiroPlano = false;
+        falando = false;
+        if (maquinaVoz != null) maquinaVoz.setActivityForeground(false);
         restaurarApitos();
         cancelarReinicio();
         geracaoEscuta++;
@@ -287,6 +326,7 @@ public class MainActivity extends Activity {
         cancelarReinicio();
         if (destraveFala != null) ui.removeCallbacks(destraveFala);
         geracaoEscuta++;
+        if (maquinaVoz != null) maquinaVoz.destroy();
         pararEscuta();
         if (reconhecedor != null) { reconhecedor.destroy(); reconhecedor = null; }
         if (tts != null) { tts.stop(); tts.shutdown(); tts = null; }
@@ -368,7 +408,7 @@ public class MainActivity extends Activity {
         marca.setLetterSpacing(0.06f);
         marca.setIncludeFontPadding(false);
         titulos.addView(marca);
-        TextView subtitulo = texto("Ludo — Seu Assistente Pessoal Inteligente · v0.8.4", 12.5f, COR_SUAVE, false);
+        TextView subtitulo = texto("Ludo — Seu Assistente Pessoal Inteligente · v0.9.0", 12.5f, COR_SUAVE, false);
         subtitulo.setIncludeFontPadding(false);
         titulos.addView(subtitulo);
         topo.addView(titulos, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -391,7 +431,7 @@ public class MainActivity extends Activity {
         bolhaLp.rightMargin = dp(4);
         raiz.addView(bolha, bolhaLp);
 
-        // Home limpa (v0.8.4): palco 3D, estado/onda, microfone grande e
+        // Home limpa (v0.9.0): palco 3D, estado/onda, microfone grande e
         // campo de texto discreto. Diagnostico, atalhos e historico vivem
         // nas abas Perfil/Ferramentas/Conversar.
         painelHome = new LinearLayout(this);
@@ -641,7 +681,7 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
         tbLp.topMargin = dp(8);
         p.addView(testar, tbLp);
-        // Voz e ativacao (saíram da Home na v0.8.4)
+        // Voz e ativacao (saíram da Home na v0.9.0)
         TextView tituloVoz = texto("Voz e ativação", 15, COR_NEON, true);
         tituloVoz.setPadding(0, dp(10), 0, 0);
         p.addView(tituloVoz);
@@ -661,13 +701,10 @@ public class MainActivity extends Activity {
                     bolha.setText("Ativação ligada. Diga “Ludo!” para me chamar.");
                 }
                 mostrarOuvido("Aguardando você dizer “Ludo”…");
-                if (!temPermissaoMic()) {
-                    requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
-                } else {
-                    agendarReinicio(600);
-                }
+                if (maquinaVoz != null) maquinaVoz.setWakeEnabled(true);
             } else {
                 sessaoMic = false; aguardandoComando = false; abrirSistemaAposFala = false;
+                if (maquinaVoz != null) maquinaVoz.setWakeEnabled(false);
                 cancelarReinicio(); pararEscuta(); destruirReconhecedor(); restaurarApitos();
                 definirEstado(Estado.IDLE);
                 mostrarOuvido("Toque no microfone e fale.");
@@ -676,14 +713,16 @@ public class MainActivity extends Activity {
         });
         conversaContinua = interruptor("Conversa contínua (sem repetir Ludo)",
                 prefs.getBoolean("continua_optin", false));
-        conversaContinua.setOnCheckedChangeListener((v, ligado) ->
-                prefs.edit().putBoolean("continua_optin", ligado).apply());
+        conversaContinua.setOnCheckedChangeListener((v, ligado) -> {
+            prefs.edit().putBoolean("continua_optin", ligado).apply();
+            if (maquinaVoz != null) maquinaVoz.setContinuousConversation(ligado);
+        });
         p.addView(escutaLudo);
         p.addView(conversaContinua);
         p.addView(textoPainel("Toque no microfone grande na tela inicial e fale — esse modo sempre funciona. "
                 + "“Ativar falando Ludo” escuta offline no aparelho (Vosk pt), sem internet nem apitos."));
 
-        // Diagnostico completo (saiu da Home na v0.8.4)
+        // Diagnostico completo (saiu da Home na v0.9.0)
         TextView tituloDiag = texto("Diagnóstico", 15, COR_NEON, true);
         tituloDiag.setPadding(0, dp(6), 0, 0);
         p.addView(tituloDiag);
@@ -695,7 +734,9 @@ public class MainActivity extends Activity {
         diagOuvindo = texto("", 14, COR_TEXTO, true);
         diagVoz = texto("", 14, COR_TEXTO, true);
         diag3d = texto("", 14, COR_TEXTO, true);
-        for (TextView linhaDiag : new TextView[]{diagMic, diagOuvindo, diagVoz, diag3d}) {
+        diagSubsistemas = texto("", 12.5f, COR_SUAVE, false);
+        for (TextView linhaDiag : new TextView[]{diagMic, diagOuvindo, diagVoz, diag3d,
+                diagSubsistemas}) {
             linhaDiag.setLineSpacing(0, 1.15f);
             linhaDiag.setPadding(0, dp(2), 0, dp(2));
             diagPainel.addView(linhaDiag);
@@ -764,7 +805,7 @@ public class MainActivity extends Activity {
     }
 
     private void mostrarPainel(LinearLayout painel) {
-        // v0.8.4: Home limpa some quando uma aba abre; topo+balao ficam.
+        // v0.9.0: Home limpa some quando uma aba abre; topo+balao ficam.
         if (painelHome != null) painelHome.setVisibility(painel == null ? View.VISIBLE : View.GONE);
         if (painelConversar != null) painelConversar.setVisibility(painel == painelConversar ? View.VISIBLE : View.GONE);
         if (painelConfig != null) painelConfig.setVisibility(painel == painelConfig ? View.VISIBLE : View.GONE);
@@ -848,7 +889,7 @@ public class MainActivity extends Activity {
             case LISTENING: anim = "Listen"; break;
             case THINKING: anim = "Think"; break;
             case SPEAKING: anim = "Talk"; break;
-            case EXECUTING: anim = "Walk"; break; // v0.8.4: tarefa em andamento
+            case EXECUTING: anim = "Walk"; break; // v0.9.0: tarefa em andamento
             case SUCCESS: anim = "Happy"; break;
             case HAPPY: anim = "Happy"; break;
             case CURIOUS: anim = "Surprised"; break;
@@ -865,14 +906,14 @@ public class MainActivity extends Activity {
 
     // Toque no personagem: acena e fala curto; se estava falando, interrompe.
     private void toqueNoLudo() {
-        if (falando) { pararFala(); return; }
+        if (maquinaVoz != null && maquinaVoz.onAvatarTap()) return;
         tocarAnimacao3d("Wave");
         String nome = nomePreferido();
         responderFalando(nome.isEmpty() ? "Oi! Eu sou o Ludo. O que vamos fazer?"
                 : "Oi, " + nome + "! O que vamos fazer?");
     }
 
-    // v0.8.4: comandos diretos de gesto (voz/texto). Retorna
+    // v0.9.0: comandos diretos de gesto (voz/texto). Retorna
     // {animacao, fala curta} ou null. Frases curtas de comando; pergunta
     // de explicacao ("como voce pula?") segue conversa normal.
     private String[] gestoDireto(String mensagem) {
@@ -995,13 +1036,14 @@ public class MainActivity extends Activity {
                     ui.post(() -> {
                         ludo3dPronto = true;
                         estado3d = "pronto";
+                        registrarSubsistema("WebView 3D", "pronto", "nenhum");
                         web3d.setAlpha(1f);
                         web3d.setVisibility(View.VISIBLE);
                         palco.setMostrarPersonagem(false);
                         logEvento("Ludo 3D pronto; animacoes=" + animacoes);
                         animar3dPorEstado(estado);
                         tocarAnimacao3d("Wave");
-                        // v0.8.4: reverencia logo apos o aceno de abertura
+                        // v0.9.0: reverencia logo apos o aceno de abertura
                         ui.postDelayed(() -> tocarAnimacao3d("Bow"), 2200);
                         atualizarDiagnostico();
                     });
@@ -1061,6 +1103,7 @@ public class MainActivity extends Activity {
     private void falharLudo3d(String motivo) {
         if (ludo3dPronto) return;
         estado3d = "imagem 2D (" + motivo + ")";
+        registrarSubsistema("WebView 3D", "fallback 2D", motivo);
         if (web3d != null) { web3d.setAlpha(0f); web3d.setVisibility(View.INVISIBLE); }
         if (palco != null) palco.setMostrarPersonagem(true);
         logEvento("Ludo 3D nao carregou, usando imagem 2D: " + motivo);
@@ -1083,22 +1126,58 @@ public class MainActivity extends Activity {
 
     // -------------------------------------------------------------------- voz
     private void toqueMicrofone() {
-        // Toque para falar: uma sessão interna por toque, sem janela externa
-        // e sem reinício automático após silêncio/erro.
+        // Toque para falar via VoiceStateMachine: uma sessao interna por
+        // toque, barge-in se estiver falando, sem janela externa e sem
+        // reinicio automatico apos silencio/erro.
         logEvento("toque no microfone");
         restaurarApitos();
-        if (falando) pararFala();
         abrirSistemaAposFala = false;
-        aguardandoComando = false;
-        sessaoMic = false;
-        escutaUnica = false;
-        cancelarReinicio();
-        geracaoEscuta++;
-        ouvindo = false;
-        pararEscuta();
-        destruirReconhecedor();
-        ouvirComandoInterno();
+        if (maquinaVoz != null) maquinaVoz.onUserMicTap();
+        else ouvirComandoInterno();
         atualizarDiagnostico();
+    }
+
+    /** Adaptador de hardware da VoiceStateMachine (microfone exclusivo). */
+    private VoiceStateMachine criarMaquinaVoz() {
+        return new VoiceStateMachine(new VoiceStateMachine.HardwareAdapter() {
+            @Override public void startWake() { iniciarEscuta(); }
+            @Override public void stopWake() { cancelarReinicio(); pararEscuta(); }
+            @Override public void startCapture() { iniciarCapturaInterna(); }
+            @Override public void stopCapture() {
+                destruirReconhecedor();
+                ouvindo = false;
+                sessaoMic = false;
+            }
+            @Override public void speakTts(String texto, String id) { falarTts(texto); }
+            @Override public void stopTts() {
+                if (tts != null) { try { tts.stop(); } catch (Throwable ignored) { } }
+                falando = false;
+            }
+            @Override public void onStateChanged(VoiceStateMachine.State novo,
+                                                 String anim3d, String nota) {
+                logEvento("voz: " + novo + " — " + nota);
+                switch (novo) {
+                    case CAPTURING: definirEstado(Estado.LISTENING); break;
+                    case PROCESSING: definirEstado(Estado.THINKING); break;
+                    case SPEAKING: definirEstado(Estado.SPEAKING); break;
+                    default: definirEstado(Estado.IDLE); break;
+                }
+                atualizarDiagnostico();
+            }
+            @Override public void onProcessingTimeout() {
+                processamentoGeracao++;
+                registrarSubsistema("Gemini", "timeout", "processamento demorou demais");
+                bolha.setText("Demorei demais para pensar e parei. Pode repetir?");
+                mostrarOuvido("Tempo esgotado no processamento.");
+                definirEstado(Estado.ERROR);
+                atualizarDiagnostico();
+            }
+            @Override public void onCaptureTimeout() {
+                ultimoErroVoz = "captura sem resultado (timeout)";
+                registrarSubsistema("SpeechRecognizer", "timeout", ultimoErroVoz);
+                mostrarOuvido("Não consegui entender. Toque no microfone e tente novamente.");
+            }
+        });
     }
 
     private void testarVoz() {
@@ -1125,7 +1204,7 @@ public class MainActivity extends Activity {
         eventos.add(hora + " " + evento);
         while (eventos.size() > 60) eventos.remove(0);
         if (diag3d != null) {
-            diag3d.setText("👽 Ludo 3D: " + estado3d + " · v0.8.4");
+            diag3d.setText("👽 Ludo 3D: " + estado3d + " · v0.9.0");
             diag3d.setTextColor(ludo3dPronto ? Color.rgb(140, 255, 190) : Color.rgb(255, 210, 140));
         }
         if (diagCopiavel != null) diagCopiavel.setText(textoDiagnostico());
@@ -1133,7 +1212,7 @@ public class MainActivity extends Activity {
 
     private String textoDiagnostico() {
         StringBuilder sb = new StringBuilder();
-        sb.append("Diagnóstico Ludo 0.8.4\n");
+        sb.append("Diagnóstico Ludo 0.9.0\n");
         sb.append("Ludo 3D: ").append(estado3d).append("\n");
         sb.append("Ativação offline (Vosk pt): ").append(estadoWake).append("\n");
         sb.append("Microfone: ").append(temPermissaoMic() ? "liberado" : "BLOQUEADO").append("\n");
@@ -1147,6 +1226,15 @@ public class MainActivity extends Activity {
         sb.append("Cérebro Gemini: ").append(chaveGemini().isEmpty() ? "sem chave" : "chave salva neste aparelho")
           .append(" · modelo gemini-3.5-flash-lite · ").append(estadoCerebro).append("\n");
         sb.append("Backend: ").append(backendUrl().isEmpty() ? "(não configurado)" : backendUrl()).append("\n");
+        sb.append("Maquina de voz: ")
+          .append(maquinaVoz == null ? "nao criada" : maquinaVoz.getDiagnostic()).append("\n");
+        sb.append("Ultima decisao do roteador: ").append(ultimaDecisaoRoteador).append("\n");
+        sb.append("Orquestrador de autonomia: ").append(orquestrador.getDiagnostic()).append("\n");
+        sb.append("Subsistemas (ultimo estado / ultimo erro):\n");
+        for (Map.Entry<String, String[]> e : subsistemas.entrySet()) {
+            sb.append("- ").append(e.getKey()).append(": ").append(e.getValue()[0])
+              .append(" / erro: ").append(e.getValue()[1]).append("\n");
+        }
         sb.append("Eventos:\n");
         for (String e : eventos) sb.append(e).append("\n");
         return sb.toString();
@@ -1177,11 +1265,11 @@ public class MainActivity extends Activity {
         boolean mic = temPermissaoMic();
         if (statusLinha != null) {
             boolean ativ = escutaLudo != null && escutaLudo.isChecked();
-            statusLinha.setText(!mic ? "● Microfone bloqueado · v0.8.4"
-                    : voskRodando ? "● Ouvindo offline — diga “Ludo!” · v0.8.4"
-                    : ouvindo ? "● Ouvindo… · v0.8.4"
-                    : ativ ? "● Aguardando “Ludo!” · v0.8.4"
-                    : "● Pronto · v0.8.4");
+            statusLinha.setText(!mic ? "● Microfone bloqueado · v0.9.0"
+                    : voskRodando ? "● Ouvindo offline — diga “Ludo!” · v0.9.0"
+                    : ouvindo ? "● Ouvindo… · v0.9.0"
+                    : ativ ? "● Aguardando “Ludo!” · v0.9.0"
+                    : "● Pronto · v0.9.0");
         }
         if (diagMic == null) return;
         if (mic && ouvindo) limparBalaoSemMicrofone();
@@ -1198,6 +1286,15 @@ public class MainActivity extends Activity {
         diagVoz.setText((vozOk ? "🔊 Voz: pronta" : "🔊 Voz: " + estadoTts)
                 + " · volume " + volumeMidia());
         diagVoz.setTextColor(vozOk ? Color.rgb(140, 255, 190) : Color.rgb(255, 210, 140));
+        if (diagSubsistemas != null) {
+            StringBuilder sub = new StringBuilder("Subsistemas:");
+            for (Map.Entry<String, String[]> e : subsistemas.entrySet()) {
+                sub.append("\n• ").append(e.getKey()).append(": ").append(e.getValue()[0]);
+                if (!"nenhum".equals(e.getValue()[1]))
+                    sub.append(" (erro: ").append(e.getValue()[1]).append(")");
+            }
+            diagSubsistemas.setText(sub.toString());
+        }
         if (diagCopiavel != null) diagCopiavel.setText(textoDiagnostico());
     }
 
@@ -1226,6 +1323,11 @@ public class MainActivity extends Activity {
      * um toque = uma sessão, um resultado (ou uma mensagem clara de erro).
      */
     private void ouvirComandoInterno() {
+        if (maquinaVoz != null) maquinaVoz.requestCapture("sessao interna pedida");
+        else iniciarCapturaInterna();
+    }
+
+    private void iniciarCapturaInterna() {
         cancelarReinicio();
         pararVosk();
         restaurarApitos();
@@ -1246,7 +1348,9 @@ public class MainActivity extends Activity {
             bolha.setText("Não encontrei um serviço de reconhecimento de voz neste aparelho. Você pode escrever ou usar “Voz do celular”.");
             mostrarOuvido("Reconhecimento interno indisponível.");
             definirEstado(Estado.ERROR);
+            registrarSubsistema("SpeechRecognizer", "indisponivel", ultimoErroVoz);
             atualizarDiagnostico();
+            if (maquinaVoz != null) maquinaVoz.onCaptureError(5, ultimoErroVoz);
             return;
         }
 
@@ -1259,6 +1363,7 @@ public class MainActivity extends Activity {
                 @Override public void onReadyForSpeech(Bundle params) {
                     if (geracao != geracaoEscuta || encerrada[0]) return;
                     ouvindo = true;
+                    registrarSubsistema("SpeechRecognizer", "capturando comando", null);
                     definirEstado(Estado.LISTENING);
                     mostrarOuvido("Pode falar, estou ouvindo…");
                 }
@@ -1278,17 +1383,20 @@ public class MainActivity extends Activity {
                     aguardandoComando = false;
                     ultimoErroVoz = "código " + erro + " — " + significadoErro(erro);
                     logEvento("erro na sessão de comando: " + ultimoErroVoz);
+                    registrarSubsistema("SpeechRecognizer", "erro na captura", ultimoErroVoz);
                     destruirReconhecedor();
                     if (erro == SpeechRecognizer.ERROR_NO_MATCH
                             || erro == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
                         mostrarOuvido("Não consegui entender. Toque no microfone e tente novamente.");
-                        definirEstado(Estado.IDLE);
                     } else {
                         mostrarOuvido("A captura de voz falhou. Toque no microfone para tentar novamente.");
                         definirEstado(Estado.ERROR);
                     }
                     atualizarDiagnostico();
-                    agendarReinicio(600); // retoma Vosk se ativacao ligada
+                    // Maquina recupera com cooldown e volta ao wake/idle,
+                    // sem reiniciar a captura em loop.
+                    if (maquinaVoz != null)
+                        maquinaVoz.onCaptureError(erro, significadoErro(erro));
                 }
                 @Override public void onResults(Bundle resultados) {
                     if (geracao != geracaoEscuta || encerrada[0]) return;
@@ -1302,14 +1410,16 @@ public class MainActivity extends Activity {
                         aguardandoComando = false;
                         ultimoErroVoz = "sessão encerrada sem transcrição";
                         mostrarOuvido("Não consegui entender. Toque no microfone e tente novamente.");
-                        definirEstado(Estado.IDLE);
                         destruirReconhecedor();
                         atualizarDiagnostico();
-                        agendarReinicio(600);
+                        if (maquinaVoz != null)
+                            maquinaVoz.onCaptureError(7, "sessao encerrada sem transcricao");
                         return;
                     }
                     String escolhido = textos.get(0).trim();
                     ultimoOuvido = escolhido;
+                    registrarSubsistema("SpeechRecognizer", "comando capturado", "nenhum");
+                    if (maquinaVoz != null) maquinaVoz.onCaptureFinalResult(escolhido);
                     logEvento("comando reconhecido internamente: " + escolhido);
                     mostrarOuvido("Ouvi: “" + escolhido + "”");
                     destruirReconhecedor();
@@ -1354,14 +1464,17 @@ public class MainActivity extends Activity {
             aguardandoComando = false;
             destruirReconhecedor();
             ultimoErroVoz = "não foi possível iniciar o reconhecimento interno";
+            registrarSubsistema("SpeechRecognizer", "falha ao iniciar", ultimoErroVoz);
             mostrarOuvido("Não consegui iniciar o microfone. Toque novamente para tentar.");
             definirEstado(Estado.ERROR);
             logEvento("falha ao iniciar sessão interna: " + t.getClass().getSimpleName());
             atualizarDiagnostico();
+            if (maquinaVoz != null) maquinaVoz.onCaptureError(5, ultimoErroVoz);
         }
     }
 
     private void abrirVozDoSistema() {
+        if (maquinaVoz != null) maquinaVoz.stopAllAndGoIdle("voz do sistema (reserva explicita)");
         pararVosk();
         restaurarApitos();
         if (!temPermissaoMic()) {
@@ -1415,7 +1528,7 @@ public class MainActivity extends Activity {
                 : "Toque no microfone e fale.");
         definirEstado(Estado.IDLE);
         atualizarDiagnostico();
-        agendarReinicio(600); // so agenda se a ativacao estiver ligada
+        if (maquinaVoz != null) maquinaVoz.resumeWakeIfEnabled();
     }
 
     /** Silencia apitos do reconhecedor (notificação/alarme) durante a escuta automática. */
@@ -1462,6 +1575,9 @@ public class MainActivity extends Activity {
 
     private void agendarReinicio(long atrasoMs) {
         if (reinicioAgendado || !escutaDesejada()) return;
+        if (maquinaVoz != null
+                && maquinaVoz.getState() != VoiceStateMachine.State.WAKE_VOSK
+                && maquinaVoz.getState() != VoiceStateMachine.State.IDLE) return;
         if (errosSeguidos >= 8) {
             // Erros repetidos: desliga a escuta automatica em vez de
             // ficar entrando e saindo do microfone sem parar.
@@ -1634,6 +1750,8 @@ public class MainActivity extends Activity {
         mostrarOuvido("Ouvi: “" + escolhido + "”");
         limparBalaoSemMicrofone();
         String resto = comandoAposAtivacao(escolhido);
+        if (maquinaVoz != null)
+            maquinaVoz.onWakeWordDetected(resto.length() < 3 ? null : resto);
         // Modo conversa por 90s: a próxima fala já é comando.
         modoConversaAteMs = agora + 90000;
         if (resto.length() < 3) {
@@ -1703,6 +1821,7 @@ public class MainActivity extends Activity {
         if (voskRodando || voskPreparando) return true;
         voskPreparando = true;
         estadoWake = "preparando modelo offline…";
+        registrarSubsistema("Vosk", "preparando modelo offline", null);
         mostrarOuvido("Preparando escuta offline “Ludo”…");
         new Thread(() -> {
             try {
@@ -1717,7 +1836,9 @@ public class MainActivity extends Activity {
                         new org.vosk.android.SpeechService(rec, 16000.0f);
                 ui.post(() -> {
                     voskPreparando = false;
-                    if (!escutaDesejada() || falando || usarVozSistema) {
+                    if (!escutaDesejada() || falando || usarVozSistema || sessaoMic
+                            || (maquinaVoz != null && maquinaVoz.getState()
+                                    != VoiceStateMachine.State.WAKE_VOSK)) {
                         try { servico.shutdown(); } catch (Throwable ignored) { }
                         estadoWake = "desligado";
                         agendarReinicio(600);
@@ -1732,6 +1853,7 @@ public class MainActivity extends Activity {
                             ui.post(() -> {
                                 logEvento("erro Vosk: " + e);
                                 ultimoErroVoz = "escuta offline falhou";
+                                registrarSubsistema("Vosk", "erro", String.valueOf(e));
                                 pararVosk();
                                 estadoWake = "erro (usando reconhecedor do celular)";
                                 atualizarDiagnostico();
@@ -1742,6 +1864,9 @@ public class MainActivity extends Activity {
                     });
                     voskRodando = ok;
                     ouvindo = ok;
+                    registrarSubsistema("Vosk",
+                            ok ? "ouvindo offline (gramatica restrita)" : "erro ao iniciar",
+                            ok ? "nenhum" : "startListening retornou falso");
                     estadoWake = ok ? "ouvindo offline (Vosk pt)" : "erro ao iniciar";
                     if (ok) {
                         definirEstado(Estado.LISTENING);
@@ -1760,6 +1885,8 @@ public class MainActivity extends Activity {
                     voskFalhou = true;
                     estadoWake = "erro: " + t.getClass().getSimpleName()
                             + " (usando reconhecedor do celular)";
+                    registrarSubsistema("Vosk", "erro (reserva do celular)",
+                            t.getClass().getSimpleName());
                     ultimoErroVoz = "escuta offline indisponível";
                     logEvento("falha Vosk: " + t);
                     atualizarDiagnostico();
@@ -1798,6 +1925,7 @@ public class MainActivity extends Activity {
             voskServico = null;
         }
         if (voskRodando) logEvento("Vosk parado");
+        if (voskRodando) registrarSubsistema("Vosk", "parado", null);
         voskRodando = false;
         if (!voskPreparando) estadoWake = "desligado";
     }
@@ -1857,6 +1985,7 @@ public class MainActivity extends Activity {
             if (erro != SpeechRecognizer.ERROR_NO_MATCH
                     && erro != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) errosSeguidos++;
             ultimoErroVoz = "código " + erro + " — " + significadoErro(erro);
+            registrarSubsistema("SpeechRecognizer", "erro na escuta de ativacao", ultimoErroVoz);
             logEvento("erro reconhecedor " + ultimoErroVoz);
             // Código 7/timeout depois de parcial inteligível: NÃO descartar.
             // "tudo bom" (ele disse Ludo) ativa; em modo conversa, vira comando.
@@ -2041,6 +2170,7 @@ public class MainActivity extends Activity {
                 ttsCriando = false;
                 ttsPronto = status == TextToSpeech.SUCCESS;
                 estadoTts = ttsPronto ? "iniciando idioma" : "erro: sem motor de voz (código " + status + ")";
+                if (!ttsPronto) registrarSubsistema("TTS", "sem motor de voz", estadoTts);
                 logEvento("TTS init status=" + status);
                 atualizarDiagnostico();
                 if (ttsPronto && tts != null) {
@@ -2057,6 +2187,8 @@ public class MainActivity extends Activity {
                         }
                     }
                     estadoTts = resultadoIdioma;
+                    registrarSubsistema("TTS", resultadoIdioma,
+                            resultadoIdioma.startsWith("pronta") ? "nenhum" : resultadoIdioma);
                     atualizarDiagnostico();
                     tts.setSpeechRate(1.0f);
                     tts.setPitch(1.05f);
@@ -2095,18 +2227,32 @@ public class MainActivity extends Activity {
     }
 
     private void responderFalando(String textoResposta) {
-        pararEscuta();
         bolha.setText(textoResposta);
         try {
             Vibrator vib = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
             if (vib != null) vib.vibrate(VibrationEffect.createOneShot(60,
                     VibrationEffect.DEFAULT_AMPLITUDE));
         } catch (Throwable ignored) { }
+        boolean capturarDepois = abrirSistemaAposFala;
+        abrirSistemaAposFala = false;
         atualizarDiagnostico();
+        if (maquinaVoz != null) {
+            // Maquina para wake/captura, fala (Talk) e depois volta a
+            // capturar (coleta/conversa continua) ou ao wake/idle.
+            maquinaVoz.speakResponse(textoResposta, true, capturarDepois);
+        } else {
+            pararEscuta();
+            falarTts(textoResposta);
+        }
+    }
+
+    /** Adaptador TTS da maquina de voz. */
+    private void falarTts(String textoResposta) {
         garantirTts(() -> {
             try {
                 if (tts == null || !ttsPronto) {
                     falando = false;
+                    registrarSubsistema("TTS", "indisponivel", estadoTts);
                     mostrarOuvido("Voz indisponível; resposta no balão acima.");
                     fimDaFala();
                     return;
@@ -2114,48 +2260,42 @@ public class MainActivity extends Activity {
                 int r = tts.speak(textoResposta, TextToSpeech.QUEUE_FLUSH, null, "ludo-fala");
                 if (r == TextToSpeech.ERROR) {
                     estadoTts = "erro ao falar";
+                    registrarSubsistema("TTS", "erro ao falar", estadoTts);
                     falando = false;
                     mostrarOuvido("Não consegui falar; resposta no balão.");
                     fimDaFala();
                 } else {
                     falando = true;
+                    registrarSubsistema("TTS", "falando", "nenhum");
                     definirEstado(Estado.SPEAKING);
                     atualizarDiagnostico();
-                    // Segurança: se o callback de fim não vier, destrava sozinho.
-                    if (destraveFala != null) ui.removeCallbacks(destraveFala);
-                    destraveFala = () -> { if (falando) fimDaFala(); };
-                    ui.postDelayed(destraveFala,
-                            Math.min(30000, 2500 + textoResposta.length() * 110L));
                 }
             } catch (Throwable t) {
                 falando = false;
+                registrarSubsistema("TTS", "erro", t.getClass().getSimpleName());
                 fimDaFala();
             }
         });
     }
 
     private void pararFala() {
-        if (tts != null) { try { tts.stop(); } catch (Throwable ignored) { } }
         falando = false;
+        if (maquinaVoz != null) maquinaVoz.stopSpeaking("fala interrompida");
+        else if (tts != null) { try { tts.stop(); } catch (Throwable ignored) { } }
         definirEstado(Estado.IDLE);
     }
 
     private void fimDaFala() {
         falando = false;
-        if (destraveFala != null) { ui.removeCallbacks(destraveFala); destraveFala = null; }
-        definirEstado(Estado.IDLE);
-        atualizarDiagnostico();
-        if (abrirSistemaAposFala) {
-            abrirSistemaAposFala = false;
-            if (emPrimeiroPlano) {
-                // Chamou "Ludo": abre uma sessão interna para o comando.
-                mostrarOuvido("Pode falar seu comando…");
-                ouvirComandoInterno();
-                return;
-            }
+        registrarSubsistema("TTS", "pronta (fala concluida)", null);
+        if (maquinaVoz != null) {
+            // Maquina decide: capturar de novo, wake ou idle.
+            maquinaVoz.onTtsFinished();
+        } else {
+            definirEstado(Estado.IDLE);
+            mostrarOuvido("Toque no microfone e fale.");
         }
-        if (!escutaDesejada()) mostrarOuvido("Toque no microfone e fale.");
-        else agendarReinicio(600);
+        atualizarDiagnostico();
     }
 
     @Override
@@ -2169,7 +2309,10 @@ public class MainActivity extends Activity {
                     comandoPendentePermissao = false;
                     ouvirComandoInterno();
                 } else if (escutaLudo != null && escutaLudo.isChecked()) {
-                    agendarReinicio(600);
+                    if (maquinaVoz != null) {
+                        maquinaVoz.setWakeEnabled(true);
+                        maquinaVoz.resumeWakeIfEnabled();
+                    } else agendarReinicio(600);
                 } else {
                     abrirVozDoSistema();
                 }
@@ -2177,6 +2320,8 @@ public class MainActivity extends Activity {
                 comandoPendentePermissao = false;
                 if (escutaLudo != null && escutaLudo.isChecked()) escutaLudo.setChecked(false);
                 ultimoErroVoz = "permissão do microfone negada";
+                registrarSubsistema("SpeechRecognizer", "sem permissao", ultimoErroVoz);
+                if (maquinaVoz != null) maquinaVoz.onCaptureError(9, ultimoErroVoz);
                 atualizarDiagnostico();
                 bolha.setText("Sem o microfone eu não te ouço, mas pode escrever para mim!");
                 mostrarOuvido("Microfone não liberado. Toque no microfone para tentar de novo.");
@@ -2465,7 +2610,9 @@ public class MainActivity extends Activity {
     }
 
     private void confirmarRascunhoEmail(String para, String assunto, String corpo) {
+        confirmacaoPendente = true;
         new AlertDialog.Builder(this)
+                .setOnDismissListener(d -> confirmacaoPendente = false)
                 .setTitle("Revisar antes de enviar")
                 .setMessage("Vou abrir o rascunho no seu aplicativo de e-mail. "
                         + "Nada será enviado até você conferir e tocar em Enviar lá.")
@@ -2721,8 +2868,12 @@ public class MainActivity extends Activity {
     // botao/notificacao para parar e confirmacao antes do sensivel.
 
     private void atualizarStatusAutonomia() {
-        if (statusAutonomia == null) return;
         boolean ligado = LudoAcessibilidadeService.ativo();
+        LudoAcessibilidadeService serv = servicoAutonomia();
+        registrarSubsistema("Acessibilidade",
+                ligado ? (serv == null ? "ligada" : serv.ultimoEstado()) : "desligada",
+                serv == null ? null : serv.ultimoErro());
+        if (statusAutonomia == null) return;
         statusAutonomia.setText(ligado
                 ? "Autonomia: LIGADA. Posso operar aplicativos quando você pedir."
                 : "Autonomia: DESLIGADA. Ligue em Configurações > Acessibilidade > "
@@ -2756,6 +2907,8 @@ public class MainActivity extends Activity {
     private int iniciarTarefa(String descricao) {
         tarefaCancelada = false;
         tarefaAtiva = true;
+        orquestrador.begin(descricao);
+        registrarSubsistema("Acessibilidade", "tarefa: " + descricao, null);
         int geracao = ++tarefaGeracao;
         passosTarefa.clear();
         definirEstado(Estado.EXECUTING);
@@ -2767,10 +2920,14 @@ public class MainActivity extends Activity {
     private void encerrarTarefa(int geracao, String mensagem, boolean sucesso) {
         if (geracao != tarefaGeracao) return;
         tarefaAtiva = false;
+        orquestrador.finish(sucesso, mensagem);
+        registrarSubsistema("Acessibilidade",
+                sucesso ? "tarefa concluida" : "tarefa encerrada",
+                sucesso ? "nenhum" : mensagem);
         registrarPasso(mensagem);
         cancelarNotificacaoTarefa();
         definirEstado(sucesso ? Estado.SUCCESS : Estado.ERROR);
-        if (sucesso) tocarAnimacao3d("Jump"); // v0.8.4: comemora tarefa feita
+        if (sucesso) tocarAnimacao3d("Jump"); // v0.9.0: comemora tarefa feita
         registrarConversa("\nLudo: " + mensagem);
         responderFalando(mensagem);
         atualizarStatusAutonomia();
@@ -2782,6 +2939,7 @@ public class MainActivity extends Activity {
             return;
         }
         tarefaCancelada = true;
+        orquestrador.requestStop();
         tarefaGeracao++;
         tarefaAtiva = false;
         registrarPasso("Tarefa interrompida: " + motivo + ".");
@@ -2861,11 +3019,17 @@ public class MainActivity extends Activity {
 
     private boolean pararSeTelaSensivel(int geracao) {
         LudoAcessibilidadeService s = servicoAutonomia();
-        if (s != null && s.telaSensivel()) {
-            trazerLudoFrente();
-            encerrarTarefa(geracao, "Parei: a tela está pedindo senha, código ou pagamento. "
-                    + "Isso quem faz é você, por segurança.", false);
-            return true;
+        if (s != null) {
+            String motivo = s.motivoTelaSensivel();
+            if (orquestrador.checkSensitive(!motivo.isEmpty(), motivo)
+                    != AutonomyOrchestrator.StopReason.NONE) {
+                registrarSubsistema("Acessibilidade", "bloqueado: tela sensivel", motivo);
+                trazerLudoFrente();
+                encerrarTarefa(geracao, "Parei na hora: a tela está pedindo senha, PIN, "
+                        + "código, pagamento ou autenticação (" + motivo + "). "
+                        + "Isso quem faz é você, por segurança. Não li nem digitei nada.", false);
+                return true;
+            }
         }
         return false;
     }
@@ -2875,7 +3039,9 @@ public class MainActivity extends Activity {
         if (!LudoAcessibilidadeService.ativo()) {
             abaSelecionada("Ferramentas");
             atualizarStatusAutonomia();
+            confirmacaoPendente = true;
             new AlertDialog.Builder(this)
+                    .setOnDismissListener(d -> confirmacaoPendente = false)
                     .setTitle("Autonomia desligada")
                     .setMessage("Para eu mandar o e-mail sozinho pelo Gmail, ligue minha "
                             + "autonomia (Acessibilidade). Ou abra o rascunho preenchido "
@@ -2894,7 +3060,9 @@ public class MainActivity extends Activity {
                 + "\nAssunto: " + (assunto.isEmpty() ? "(sem assunto)" : assunto)
                 + "\nMensagem: " + (corpo.isEmpty() ? "(vazia)" : corpo)
                 + "\n\nPreencho tudo e, antes de tocar em Enviar, peço sua confirmação final.";
+        confirmacaoPendente = true;
         new AlertDialog.Builder(this)
+                .setOnDismissListener(d -> confirmacaoPendente = false)
                 .setTitle("Mandar este e-mail?")
                 .setMessage(resumo)
                 .setPositiveButton("Sim, pode mandar", (d, w) -> enviarEmailAutonomo(para, assunto, corpo))
@@ -2972,7 +3140,9 @@ public class MainActivity extends Activity {
         if (!tarefaValida(g)) return;
         registrarPasso("E-mail preenchido. Pedindo sua confirmação final…");
         trazerLudoFrente();
+        confirmacaoPendente = true;
         aguardarPasso(g, 900, () -> new AlertDialog.Builder(this)
+                .setOnDismissListener(d -> confirmacaoPendente = false)
                 .setTitle("Enviar agora?")
                 .setMessage("O e-mail está preenchido no Gmail:\n\nPara: " + para
                         + "\nAssunto: " + (assunto.isEmpty() ? "(sem assunto)" : assunto)
@@ -2988,7 +3158,7 @@ public class MainActivity extends Activity {
 
     private void tocarEnviarEmail(int g, String para) {
         if (!tarefaValida(g)) return;
-        registrarPasso("Voltando ao Gmail para enviar…");
+        registrarPasso("Confirmacao explicita recebida. Voltando ao Gmail para enviar…");
         abrirPacote("com.google.android.gm", "Gmail", 0);
         aguardarPasso(g, 2000, () -> {
             if (pararSeTelaSensivel(g)) return;
@@ -2996,9 +3166,18 @@ public class MainActivity extends Activity {
                     () -> servicoAutonomia() != null
                             && servicoAutonomia().clicarPorTexto("Enviar", "Send"),
                     () -> aguardarPasso(g, 2200, () -> {
+                        // So marca enviado com evidencia real na tela.
+                        LudoAcessibilidadeService s2 = servicoAutonomia();
+                        String evidencia = s2 == null ? "" : s2.evidenciaEmailEnviado();
                         trazerLudoFrente();
-                        encerrarTarefa(g, "Pronto! Toquei em Enviar no Gmail: e-mail para "
-                                + para + " a caminho.", true);
+                        if (!evidencia.isEmpty()) {
+                            encerrarTarefa(g, "Pronto! E-mail para " + para
+                                    + " enviado — confirmei na tela (" + evidencia + ").", true);
+                        } else {
+                            encerrarTarefa(g, "Toquei em Enviar no Gmail, mas não vi "
+                                    + "confirmação na tela. Confira no Gmail e na caixa de "
+                                    + "Enviados antes de mandar de novo.", false);
+                        }
                     }),
                     () -> {
                         trazerLudoFrente();
@@ -3044,10 +3223,7 @@ public class MainActivity extends Activity {
 
     // ---- agente genérico: Gemini decide um passo por vez ----
     private boolean alvoSensivel(String alvo) {
-        String n = normalizar(alvo == null ? "" : alvo);
-        return n.contains("enviar") || n.contains("pagar") || n.contains("comprar")
-                || n.contains("excluir") || n.contains("apagar") || n.contains("transferir")
-                || n.contains("confirmar") || n.contains("assinar") || n.contains("senha");
+        return AutonomyOrchestrator.needsConfirmation(alvo);
     }
 
     private String iniciarAgenteGenerico(String objetivo, String appAlvo) {
@@ -3068,9 +3244,9 @@ public class MainActivity extends Activity {
                 encerrarTarefa(g, r, false);
                 return r;
             }
-            aguardarPasso(g, 3000, () -> passoAgente(g, objetivo, 1, 8));
+            aguardarPasso(g, 3000, () -> passoAgente(g, objetivo, 1, AutonomyOrchestrator.MAX_STEPS));
         } else {
-            aguardarPasso(g, 600, () -> passoAgente(g, objetivo, 1, 8));
+            aguardarPasso(g, 600, () -> passoAgente(g, objetivo, 1, AutonomyOrchestrator.MAX_STEPS));
         }
         return "Deixa comigo: vou fazer isso passo a passo e te conto o resultado. "
                 + "Para parar, toque na notificação da tarefa ou em Parar tarefa nas Ferramentas.";
@@ -3078,9 +3254,27 @@ public class MainActivity extends Activity {
 
     private void passoAgente(int g, String objetivo, int passo, int maxPassos) {
         if (!tarefaValida(g)) return;
-        if (passo > maxPassos) {
+        if (orquestrador.isStopRequested()) {
             trazerLudoFrente();
-            encerrarTarefa(g, "Fiz " + maxPassos + " passos e parei para não ficar preso. "
+            encerrarTarefa(g, "Parei a tarefa, como você pediu.", false);
+            return;
+        }
+        // Progresso: a tela mudou depois da acao anterior?
+        LudoAcessibilidadeService servAntes = servicoAutonomia();
+        if (passo > 1 && servAntes != null
+                && orquestrador.observeAfterAction(servAntes.fingerprintTela())
+                        != AutonomyOrchestrator.StopReason.NONE) {
+            trazerLudoFrente();
+            encerrarTarefa(g, "Parei: a tela não mudou depois das minhas ações, "
+                    + "então não vou ficar repetindo o mesmo toque. Confira a tela "
+                    + "e me diga como continuar.", false);
+            return;
+        }
+        if (orquestrador.registerStep() != AutonomyOrchestrator.StopReason.NONE
+                || passo > maxPassos) {
+            trazerLudoFrente();
+            encerrarTarefa(g, "Fiz " + AutonomyOrchestrator.MAX_STEPS
+                    + " passos e parei para não ficar preso. "
                     + "Confira a tela e me diga como continuar.", false);
             return;
         }
@@ -3147,6 +3341,22 @@ public class MainActivity extends Activity {
             encerrarTarefa(g, "Minha autonomia foi desligada no meio da tarefa. Parei por aqui.", false);
             return;
         }
+        if (pararSeTelaSensivel(g)) return;
+        if (AutonomyOrchestrator.isSensitiveActionLabel(alvo)
+                || AutonomyOrchestrator.isSensitiveFieldLabel(alvo)) {
+            trazerLudoFrente();
+            encerrarTarefa(g, "Parei na hora: não toco em senha, PIN, código, "
+                    + "pagamento, cobrança ou autenticação. Isso quem faz é você.", false);
+            return;
+        }
+        if (!acao.equals("concluir") && !acao.equals("parar")
+                && orquestrador.checkBeforeAction(acao + ":" + alvo, s.fingerprintTela())
+                        != AutonomyOrchestrator.StopReason.NONE) {
+            trazerLudoFrente();
+            encerrarTarefa(g, "Parei: eu ia repetir a mesma ação e a tela não mudou. "
+                    + "Confira a tela e me diga como continuar.", false);
+            return;
+        }
         switch (acao) {
             case "concluir":
                 trazerLudoFrente();
@@ -3188,7 +3398,9 @@ public class MainActivity extends Activity {
                 if (alvoSensivel(alvo)) {
                     registrarPasso("Ação sensível (“" + alvo + "”): pedindo sua confirmação…");
                     trazerLudoFrente();
+                    confirmacaoPendente = true;
                     aguardarPasso(g, 900, () -> new AlertDialog.Builder(this)
+                            .setOnDismissListener(d -> confirmacaoPendente = false)
                             .setTitle("Confirmar ação?")
                             .setMessage("Para continuar a tarefa, preciso tocar em “" + alvo + "”"
                                     + (motivo.isEmpty() ? "." : ".\n\nMotivo: " + motivo)
@@ -3332,7 +3544,6 @@ public class MainActivity extends Activity {
     }
 
     private void processarMensagem(String mensagem) {
-        pararEscuta();
         if (contemAtivacao(mensagem)) {
             String resto = comandoAposAtivacao(mensagem);
             if (resto.length() < 3) {
@@ -3344,6 +3555,7 @@ public class MainActivity extends Activity {
                 aguardandoComando = true;
                 modoConversaAteMs = System.currentTimeMillis() + 90000;
                 ultimaAtivacaoMs = System.currentTimeMillis();
+                abrirSistemaAposFala = true;
                 definirEstado(Estado.HAPPY);
                 responderFalando(resp);
                 return;
@@ -3352,42 +3564,93 @@ public class MainActivity extends Activity {
         }
         registrarConversa("\nVocê: " + mensagem);
         logEvento("mensagem: " + mensagem);
-        if (etapaColetaEmail > 0) {
-            String respostaColeta = continuarColetaEmail(mensagem);
-            registrarConversa("\nLudo: " + respostaColeta);
-            definirEstado(Estado.EXECUTING);
-            responderFalando(respostaColeta);
-            return;
+        if (maquinaVoz != null
+                && maquinaVoz.getState() != VoiceStateMachine.State.PROCESSING) {
+            maquinaVoz.onProcessingStarted("roteando mensagem");
         }
-        // v0.8.4: gestos diretos executam animacao + fala curta,
-        // nunca caem no Gemini nem na autonomia.
-        String[] gesto = gestoDireto(mensagem);
-        if (gesto != null) {
-            tocarAnimacao3d(gesto[0]);
-            registrarConversa("\nLudo: " + gesto[1]);
-            definirEstado(Estado.HAPPY);
-            responderFalando(gesto[1]);
-            return;
+        // IntentRouter decide ANTES do cerebro: acao nunca vira conversa
+        // simulada; fluxo pendente tem prioridade; explicacao vai ao Gemini.
+        IntentRouter.PendingFlow pendente = etapaColetaEmail > 0
+                ? IntentRouter.PendingFlow.EMAIL_COLLECTION
+                : confirmacaoPendente ? IntentRouter.PendingFlow.CONFIRMATION
+                : IntentRouter.PendingFlow.NONE;
+        IntentRouter.Decision decisao = roteador.route(mensagem,
+                new IntentRouter.Context(pendente, tarefaAtiva));
+        ultimaDecisaoRoteador = decisao.toString();
+        logEvento("roteador: " + decisao);
+        switch (decisao.type) {
+            case STOP_TASK: {
+                boolean tinhaFluxo = etapaColetaEmail > 0;
+                etapaColetaEmail = 0;
+                emailPendentePara = ""; emailPendenteAssunto = null;
+                emailPendenteCorpo = null; emailPendenteNome = "";
+                orquestrador.requestStop();
+                pararTarefa("você pediu para parar");
+                String resp = tinhaFluxo
+                        ? "Tudo bem, cancelei. Nada foi enviado."
+                        : "Parei. Nada mais será tocado.";
+                registrarConversa("\nLudo: " + resp);
+                definirEstado(Estado.IDLE);
+                responderFalando(resp);
+                return;
+            }
+            case PENDING_FLOW: {
+                String respostaColeta = etapaColetaEmail > 0
+                        ? continuarColetaEmail(mensagem)
+                        : "Estou aguardando sua confirmação na tela.";
+                registrarConversa("\nLudo: " + respostaColeta);
+                definirEstado(Estado.EXECUTING);
+                responderFalando(respostaColeta);
+                return;
+            }
+            case GESTURE: {
+                String[] gesto = gestoDireto(mensagem);
+                String anim = gesto != null ? gesto[0] : decisao.detail;
+                String fala = gesto != null ? gesto[1] : "Olha eu aqui!";
+                tocarAnimacao3d(anim);
+                registrarConversa("\nLudo: " + fala);
+                definirEstado(Estado.HAPPY);
+                responderFalando(fala);
+                return;
+            }
+            case LOCAL_COMMAND: {
+                String nomeDetectado = detectarNome(mensagem);
+                if (nomeDetectado != null) {
+                    prefs.edit().putString("nome_preferido", nomeDetectado).apply();
+                    if (campoNome != null) campoNome.setText(nomeDetectado);
+                }
+                String local = comandoLocal(mensagem, nomeDetectado);
+                if (local != null) {
+                    if (ehSaudacao(mensagem)) tocarAnimacao3d("Bow");
+                    registrarConversa("\nLudo: " + local);
+                    definirEstado(Estado.HAPPY);
+                    responderFalando(local);
+                    return;
+                }
+                break; // cai para o cerebro abaixo
+            }
+            case WALLET:
+            case EMAIL_FLOW:
+            case OPEN_APP:
+            case WEB_SEARCH:
+            case OPEN_URL:
+            case AUTONOMY_TASK: {
+                String acao = executarAcaoAutonomia(mensagem);
+                if (acao != null) {
+                    registrarConversa("\nLudo: " + acao);
+                    definirEstado(Estado.EXECUTING);
+                    responderFalando(acao);
+                    return;
+                }
+                break; // executor nao reconheceu: cerebro abaixo
+            }
+            default:
+                break; // FREE_CHAT
         }
         String nomeDetectado = detectarNome(mensagem);
         if (nomeDetectado != null) {
             prefs.edit().putString("nome_preferido", nomeDetectado).apply();
             if (campoNome != null) campoNome.setText(nomeDetectado);
-        }
-        String acao = executarAcaoAutonomia(mensagem);
-        if (acao != null) {
-            registrarConversa("\nLudo: " + acao);
-            definirEstado(Estado.EXECUTING);
-            responderFalando(acao);
-            return;
-        }
-        String local = comandoLocal(mensagem, nomeDetectado);
-        if (local != null) {
-            if (ehSaudacao(mensagem)) tocarAnimacao3d("Bow"); // v0.8.4
-            registrarConversa("\nLudo: " + local);
-            definirEstado(Estado.HAPPY);
-            responderFalando(local);
-            return;
         }
         definirEstado(Estado.THINKING);
         bolha.setText("Hmm... deixa eu pensar...");
@@ -3395,6 +3658,8 @@ public class MainActivity extends Activity {
         // Cérebro principal: Gemini direto no aparelho (sem computador ligado).
         if (!chaveGemini().isEmpty()) {
             final String pergunta = mensagem;
+            final int geracaoProc = ++processamentoGeracao;
+            registrarSubsistema("Gemini", "pensando", null);
             new Thread(() -> {
                 String resposta = null;
                 String erro = null;
@@ -3407,13 +3672,16 @@ public class MainActivity extends Activity {
                 final String respFinal = resposta;
                 final String erroFinal = erro;
                 ui.post(() -> {
+                    if (geracaoProc != processamentoGeracao) return; // timeout ja avisou
                     if (respFinal != null && !respFinal.trim().isEmpty()) {
                         estadoCerebro = "online";
+                        registrarSubsistema("Gemini", "online", "nenhum");
                         registrarConversa("\nLudo: " + respFinal.trim());
                         definirEstado(Estado.EXECUTING);
                         responderFalando(respFinal.trim());
                     } else {
                         estadoCerebro = "erro: " + erroFinal;
+                        registrarSubsistema("Gemini", "erro", erroFinal);
                         logEvento("cerebro gemini erro: " + erroFinal);
                         mostrarOuvido("Cérebro: " + erroFinal);
                         responderLocal(pergunta, null,
@@ -3432,6 +3700,7 @@ public class MainActivity extends Activity {
             return;
         }
         final String mensagemFinal = mensagem;
+        final int geracaoProc = ++processamentoGeracao;
         new Thread(() -> {
             String resposta = null;
             String erro = null;
@@ -3457,6 +3726,7 @@ public class MainActivity extends Activity {
             final String respFinal = resposta;
             final String erroFinal = erro;
             ui.post(() -> {
+                if (geracaoProc != processamentoGeracao) return;
                 if (respFinal != null && !respFinal.isEmpty()) {
                     registrarConversa("\nLudo: " + respFinal);
                     definirEstado(Estado.EXECUTING);

@@ -1,7 +1,7 @@
 # Ludo (OPPA) — Estrutura completa do projeto para leitura por IA
 
 > **Para a IA revisora:** este documento descreve o estado real do app
-> **Ludo v0.8.4** (versionCode 25), assistente pessoal Android da empresa
+> **Ludo v0.9.0** (versionCode 26), assistente pessoal Android da empresa
 > **OPPA** (o assistente se chama **Ludo**; a palavra de ativação é
 > **"Ludo!"**). Leia este arquivo primeiro, depois o código-fonte nesta
 > mesma pasta. Ao final há perguntas objetivas de revisão (seção 10).
@@ -15,9 +15,9 @@
   memória do nome preferido do usuário, abertura/operação de aplicativos e
   e-mail com autonomia supervisionada.
 - **Pacote:** `br.com.oppa`, nome exibido **Ludo**, minSdk 26 (Android 8),
-  targetSdk 35, versão **0.8.4** (versionCode 25), visível na tela.
-- **APK atual:** 46.816.487 bytes, SHA-256
-  `a48f853438f143da4644c6da42b34a2af968eb15ef8f35f0ca94fd1777a61316`
+  targetSdk 35, versão **0.9.0** (versionCode 26), visível na tela.
+- **APK atual:** 46.828.775 bytes, SHA-256
+  `4de5bf3c7c293c902dc30d503d0df4b45ab06e2032928f49b96bb29e7e6d936b`
   (o APK em si **não** está neste repositório; ver LEIA-ME-PUBLICO.md).
 - **Stack real:** **Views/Java puro** (sem Compose, sem AndroidX), uma única
   Activity, build manual com aapt2/javac/d8/zipalign/apksigner (sem Gradle
@@ -39,12 +39,16 @@ ludo-estrutura/
 ├── README.md                      68 linhas   2.888 B  (fases 1/2, parcial)
 ├── RELATORIO.md                  872 linhas  60.346 B  histórico completo
 ├── android/
+│   ├── tests/{IntentRouterTest,AutonomyOrchestratorTest}.java
 │   ├── build-views.sh             86 linhas   3.742 B  build manual
 │   └── app/src/main/
 │       ├── AndroidManifest.xml    78 linhas   3.299 B
 │       ├── java/br/com/oppa/
-│       │   ├── MainActivity.java          4.105 linhas  207.335 B
-│       │   └── LudoAcessibilidadeService.java  290 linhas  12.164 B
+│       │   ├── MainActivity.java          4.375 linhas
+│       │   ├── IntentRouter.java            378 linhas  roteador (puro)
+│       │   ├── VoiceStateMachine.java       358 linhas  estados de voz
+│       │   ├── AutonomyOrchestrator.java    234 linhas  limites/progresso
+│       │   └── LudoAcessibilidadeService.java  403 linhas
 │       ├── assets/ludo3d/
 │       │   └── index.html         146 linhas   5.631 B  palco 3D
 │       └── res/
@@ -74,18 +78,31 @@ ludo-estrutura/
 | `lib/arm64-v8a` + `lib/armeabi-v7a` (no APK) | — | `libvosk.so`, `libjnidispatch.so` |
 | `res/drawable-nodpi/ludo_personagem.webp` | ~105 KB | ETzinho 2D com transparência (fallback) |
 | `res/mipmap-*/ic_launcher*.png` | — | Ícones do app |
-| `ludo.apk` | 46.816.487 B | APK compilado e assinado v0.8.4 |
+| `ludo.apk` | 46.828.775 B | APK compilado e assinado v0.9.0 |
 
 ## 3. Arquitetura
 
 ### 3.1 App Android (o produto principal)
 
-- **`MainActivity.java`** (4.105 linhas): toda a interface e lógica.
+- **`MainActivity.java`** (4.375 linhas): interface e integração.
   Views programáticas (sem XML de layout), tema escuro neon azul/ciano,
   navegação inferior fixa com 5 abas (Início, Conversar, Ferramentas,
   Wallet, Perfil). Sem bibliotecas de UI.
-- **`LudoAcessibilidadeService.java`** (290 linhas): serviço de
-  acessibilidade para autonomia (seção 3.6).
+- **`IntentRouter.java`** (378 linhas, puro/testável): roteador de
+  intenções (seção 3.5). Testes: `android/tests/IntentRouterTest.java`
+  (63 casos pt-BR, javac + main).
+- **`VoiceStateMachine.java`** (358 linhas): estados de voz
+  IDLE/WAKE_VOSK/CAPTURING/PROCESSING/SPEAKING/RECOVERING, microfone
+  exclusivo Vosk × SpeechRecognizer, cooldown pós-erro sem descartar
+  toque, timeouts de captura/processamento/fala, barge-in, conversa
+  contínua opcional, animação 3D por estado, diagnóstico do estado.
+- **`AutonomyOrchestrator.java`** (234 linhas, puro/testável): limite de
+  8 passos, parada sem progresso (fingerprint da árvore), parada do
+  usuário, rótulos sensíveis proibidos, evidência de e-mail enviado.
+  Testes: `android/tests/AutonomyOrchestratorTest.java` (20 casos).
+- **`LudoAcessibilidadeService.java`** (403 linhas): serviço de
+  acessibilidade para autonomia (seção 3.6), com `fingerprintTela()`,
+  `motivoTelaSensivel()`, `evidenciaEmailEnviado()` e último estado/erro.
 - **`assets/ludo3d/index.html`**: palco 3D em WebView offline (seção 3.2).
 
 ### 3.2 Personagem 3D
@@ -153,7 +170,8 @@ ludo-estrutura/
 
 ### 3.5 Roteador de intenções (ação nunca vira conversa)
 
-Antes do Gemini, um roteador determinístico classifica o pedido:
+Antes do Gemini, o `IntentRouter` classifica o pedido (normalização de
+acentos/caixa/pontuação; decisão registrada no diagnóstico):
 
 - **Comandos locais offline:** horas, data, ajuda, saudações, gestos,
   nome preferido — resposta instantânea sem rede.
@@ -163,7 +181,11 @@ Antes do Gemini, um roteador determinístico classifica o pedido:
   (destinatário/assunto/mensagem), o app pergunta um por vez.
 - **Conversa livre:** vai ao Gemini e a resposta é falada + balão.
 - Pergunta de explicação ("como mando um e-mail?", "como você pula?")
-  segue conversa normal.
+  segue conversa normal. "Parar/cancelar" só para com intenção clara
+  ("parar tarefa"); "quero cancelar o plano" não para nada. E-mail só
+  com verbo de ação ou fluxo pendente; fluxo pendente (coleta de
+  e-mail/confirmação) tem prioridade e cancelamento próprio. Gestos
+  diretos e Wallet (demonstração) também são rotas próprias.
 
 ### 3.6 Autonomia (operar aplicativos e e-mail)
 
@@ -184,10 +206,17 @@ Antes do Gemini, um roteador determinístico classifica o pedido:
   música relaxante") e tarefas livres com o Gemini decidindo **um passo
   por vez** a partir de resumo mascarado da tela, máximo de 8 passos.
 - **Segurança:** confirmação obrigatória antes de enviar/pagar/comprar/
-  excluir/alterar conta; para diante de tela de senha/PIN/código/
-  pagamento; nunca lê nem digita senhas (campos de senha mascarados e
-  recusados); notificação da tarefa com toque para parar; comando
-  "parar tarefa".
+  excluir/alterar conta; o `AutonomyOrchestrator` limita o agente a 8
+  passos e para imediatamente se repetir a mesma ação com a tela igual
+  (fingerprint da árvore) ou após 2 ações sem mudança de tela, se o
+  usuário mandar parar, ou diante de tela/campo de senha, PIN, código,
+  pagamento, cobrança ou autenticação — nunca lê nem digita nesses
+  campos (mascarados e recusados em leitura/clique/digitação);
+  notificação da tarefa com toque para parar; comando "parar tarefa".
+- **Prova de envio:** e-mail só é marcado enviado com evidência real na
+  tela (aviso de enviado visível, ou escrita fechou e a caixa de entrada
+  voltou); sem evidência, o app avisa para conferir no Gmail/Enviados
+  antes de reenviar.
 
 ### 3.7 OPPA Wallet (demonstração)
 
@@ -205,7 +234,7 @@ histórico/memória, conversas, memória CRUD, `GET /health`, camada
 SQLite local por padrão / PostgreSQL via `DATABASE_URL`. Chaves só em
 `.env` do servidor (não publicado). Hoje o app não depende dele.
 
-## 4. Layout atual (v0.8.4)
+## 4. Layout atual (v0.9.0; Home limpa desde a v0.8.4)
 
 - **Início (Home limpa):** topo OPPA + engrenagem (abre Perfil), balão de
   fala, Ludo 3D no pedestal holográfico, estado/onda sonora, uma linha de
@@ -222,6 +251,9 @@ SQLite local por padrão / PostgreSQL via `DATABASE_URL`. Chaves só em
   Diagnóstico completa (microfone, ouvindo, último erro em linguagem
   simples, último ouvido, voz/volume, estado do 3D, Testar voz, Ouvir
   agora, Voz do celular, Configurações do app, Copiar diagnóstico).
+  O diagnóstico mostra último estado e último erro por subsistema
+  (Vosk, SpeechRecognizer, TTS, Gemini, Acessibilidade, WebView 3D),
+  mais máquina de voz, última decisão do roteador e orquestrador.
 
 ## 5. Fluxos passo a passo
 
@@ -246,8 +278,9 @@ SQLite local por padrão / PostgreSQL via `DATABASE_URL`. Chaves só em
 3. Resumo + confirmação inicial do usuário.
 4. Autonomia ligada: abre Gmail, preenche tudo, pede confirmação final,
    só então envia. Desligada: oferece ativar ou abrir rascunho preenchido.
-5. Sucesso só é contado com o Gmail aberto/preenchido e envio confirmado —
-   nunca por afirmação do modelo.
+5. Sucesso só é contado com evidência real de envio na tela (aviso de
+   enviado ou escrita fechada + inbox) — nunca por afirmação do modelo;
+   sem evidência, avisa para conferir na tela/caixa de Enviados.
 
 ### 5.4 Conversa livre (cérebro)
 1. Pedido não é comando local nem ação → Gemini com personalidade,
@@ -294,7 +327,8 @@ personagem/ícones e uma keystore própria. Script: `android/build-views.sh`
 
 Resumo do script: `aapt2 compile` dos recursos → extrai AARs/modelo →
 `aapt2 link` (manifest + recursos + `R.java` coerentes, do zero) →
-`javac` (R.java + MainActivity + serviço, contra `android.jar` + jars do
+`javac` (R.java + MainActivity + IntentRouter + VoiceStateMachine +
+AutonomyOrchestrator + serviço, contra `android.jar` + jars do
 Vosk/JNA) → `d8` → empacota dex + libs nativas (arm64/armeabi) →
 `zipalign` → `apksigner` (v2/v3) → verificações (`apksigner verify`,
 `aapt dump badging`, SHA-256).
@@ -313,6 +347,10 @@ Vosk/JNA) → `d8` → empacota dex + libs nativas (arm64/armeabi) →
   Google só como alternativa explícita.
 - Cérebro simulando envio de e-mail → roteador de intenções antes do
   modelo + prompt anti-simulação.
+- Roteador/máquina de voz embutidos na Activity → classes próprias
+  testáveis (v0.9.0, código de outra IA melhorado e integrado, sem
+  duplicação); autonomia sem verificação de progresso → orquestrador
+  com limite de passos, fingerprint e evidência de envio.
 - 3D não carregava (`file://` + módulo ES bloqueado por CORS) → origem
   HTTPS virtual interceptada no app; modelo de lado → câmera a 90°.
 
@@ -353,8 +391,9 @@ Vosk/JNA) → `d8` → empacota dex + libs nativas (arm64/armeabi) →
    para a próxima etapa (autenticação app↔backend sem segredo no APK)?
 8. O build manual (aapt2/javac/d8) é reproduzível por terceiros com as
    dependências listadas? O que falta documentar?
-9. Que refatoração mínima você faria no `MainActivity.java` de 4.105
-   linhas sem quebrar a baseline que abre e responde?
+9. A extração de IntentRouter/VoiceStateMachine/AutonomyOrchestrator
+   (v0.9.0) ficou limpa? Que próxima refatoração mínima você faria no
+   `MainActivity.java` de 4.375 linhas sem quebrar a baseline?
 10. Para a Wallet sair da demonstração, qual o caminho regulatório/técnico
     mínimo no Brasil (Pix via instituição licenciada) sem coletar dados
     bancários no app?

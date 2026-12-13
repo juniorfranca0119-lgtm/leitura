@@ -27,6 +27,11 @@ public class LudoAcessibilidadeService extends AccessibilityService {
 
     private static LudoAcessibilidadeService instancia;
     private String pacoteAtual = "";
+    private String ultimoEstado = "desligado";
+    private String ultimoErro = "nenhum";
+
+    public String ultimoEstado() { return ultimoEstado; }
+    public String ultimoErro() { return ultimoErro; }
 
     public static LudoAcessibilidadeService instancia() { return instancia; }
     public static boolean ativo() { return instancia != null; }
@@ -35,6 +40,7 @@ public class LudoAcessibilidadeService extends AccessibilityService {
     protected void onServiceConnected() {
         super.onServiceConnected();
         instancia = this;
+        ultimoEstado = "ligado, aguardando tarefa";
     }
 
     @Override
@@ -49,6 +55,7 @@ public class LudoAcessibilidadeService extends AccessibilityService {
     @Override
     public boolean onUnbind(android.content.Intent intent) {
         if (instancia == this) instancia = null;
+        ultimoEstado = "desligado";
         return super.onUnbind(intent);
     }
 
@@ -117,7 +124,8 @@ public class LudoAcessibilidadeService extends AccessibilityService {
             String r = rotulo(no);
             boolean editavel = no.isEditable();
             if (r.isEmpty() && !editavel && !no.isClickable()) continue;
-            if (no.isPassword()) r = "(campo de senha — conteúdo oculto)";
+            if (no.isPassword() || campoSensivel(no))
+                r = "(campo sensivel — conteudo oculto)";
             if (r.length() > 90) r = r.substring(0, 90) + "…";
             String classe = no.getClassName() == null ? ""
                     : no.getClassName().toString().replaceFirst(".*\\.", "");
@@ -134,25 +142,108 @@ public class LudoAcessibilidadeService extends AccessibilityService {
         return sb.toString();
     }
 
+    /** Campo que nunca pode ser lido nem digitado. */
+    public boolean campoSensivel(AccessibilityNodeInfo no) {
+        if (no == null) return false;
+        if (no.isPassword()) return true;
+        return no.isEditable()
+                && AutonomyOrchestrator.isSensitiveFieldLabel(rotulo(no));
+    }
+
+    /**
+     * Motivo da tela sensivel ("" se nao for): senha, PIN, codigo,
+     * pagamento, cobranca ou autenticacao. O agente para na hora.
+     */
+    public String motivoTelaSensivel() {
+        for (AccessibilityNodeInfo no : todosOsNos()) {
+            if (no.isPassword()) return "campo de senha";
+            if (campoSensivel(no)) return "campo sensivel (senha/PIN/codigo/cartao)";
+            String r = normalizar(rotulo(no));
+            if (r.contains("digite sua senha") || r.contains("informe sua senha")
+                    || r.contains("sua senha") || r.contains("codigo de verificacao")
+                    || r.contains("digite o pin") || r.contains("informe o pin")
+                    || r.contains("senha do cartao") || r.contains("confirmar pagamento")
+                    || r.contains("autorizar pagamento") || r.contains("pagar agora")
+                    || r.contains("confirmar compra") || r.contains("finalizar compra")
+                    || r.contains("autorizar cobranca") || r.contains("confirmar cobranca")
+                    || r.contains("confirmar transferencia")
+                    || r.contains("autenticacao") || r.contains("dois fatores")
+                    || r.contains("biometria"))
+                return "tela de senha/codigo/pagamento/autenticacao";
+        }
+        return "";
+    }
+
     /** Tela pedindo senha/PIN/código ou pagamento: o agente deve parar. */
     public boolean telaSensivel() {
-        for (AccessibilityNodeInfo no : todosOsNos()) {
-            if (no.isPassword()) return true;
-            String r = normalizar(rotulo(no));
-            if (r.contains("digite sua senha") || r.contains("sua senha")
-                    || r.contains("codigo de verificacao") || r.contains("digite o pin")
-                    || r.contains("senha do cartao") || r.contains("confirmar pagamento")
-                    || r.contains("autorizar pagamento") || r.contains("biometria"))
-                return true;
+        boolean sensivel = !motivoTelaSensivel().isEmpty();
+        if (sensivel) {
+            ultimoEstado = "bloqueado: tela sensivel";
+            ultimoErro = motivoTelaSensivel();
         }
-        return false;
+        return sensivel;
+    }
+
+    /**
+     * Impressao digital da arvore da tela (pacote + rotulos/classes/
+     * posicoes, sem conteudo de campo sensivel), para detectar se a
+     * tela mudou apos uma acao. Nao expoe texto de senha/campo sensivel.
+     */
+    public String fingerprintTela() {
+        StringBuilder sb = new StringBuilder(pacoteAtual());
+        for (AccessibilityNodeInfo no : todosOsNos()) {
+            String r = campoSensivel(no) ? "(sensivel)" : normalizar(rotulo(no));
+            if (r.length() > 60) r = r.substring(0, 60);
+            Rect b = new Rect();
+            no.getBoundsInScreen(b);
+            sb.append('|').append(r).append(':')
+              .append(no.isClickable() ? 'c' : '-')
+              .append(no.isEditable() ? 'e' : '-')
+              .append(no.isFocused() ? 'f' : '-')
+              .append(b.left / 40).append(',').append(b.top / 40);
+        }
+        return Integer.toHexString(sb.toString().hashCode()) + ":" + sb.length();
+    }
+
+    /**
+     * Evidencia de e-mail enviado no Gmail. Retorna a evidencia ou ""
+     * se nao houver prova na tela (escrita ainda aberta, sem aviso).
+     */
+    public String evidenciaEmailEnviado() {
+        boolean escritaAberta = false;
+        boolean inbox = false;
+        StringBuilder textos = new StringBuilder();
+        for (AccessibilityNodeInfo no : todosOsNos()) {
+            if (campoSensivel(no)) continue;
+            String r = normalizar(rotulo(no));
+            textos.append(' ').append(r);
+            if (no.isEditable() && (r.contains("para") || r.contains("assunto")
+                    || r.contains("escrever e mail") || r.contains("compose"))) {
+                escritaAberta = true;
+            }
+            if (r.contains("caixa de entrada") || r.contains("inbox")
+                    || r.contains("pesquisar no gmail") || r.contains("search in mail")) {
+                inbox = true;
+            }
+        }
+        AutonomyOrchestrator.EmailEvidence ev = AutonomyOrchestrator.evaluateEmailSent(
+                textos.toString(), escritaAberta, inbox);
+        if (ev == AutonomyOrchestrator.EmailEvidence.CONFIRMED_SENT) {
+            ultimoEstado = "e-mail enviado com evidencia na tela";
+            return textos.toString().contains("enviada")
+                    || textos.toString().contains("enviado")
+                    ? "aviso de enviado visivel no Gmail"
+                    : "escrita fechou e a caixa de entrada voltou";
+        }
+        ultimoErro = "sem evidencia de envio na tela";
+        return "";
     }
 
     public boolean telaContem(String trecho) {
         String alvo = normalizar(trecho);
         if (alvo.isEmpty()) return false;
         for (AccessibilityNodeInfo no : todosOsNos())
-            if (!no.isPassword() && normalizar(rotulo(no)).contains(alvo)) return true;
+            if (!campoSensivel(no) && normalizar(rotulo(no)).contains(alvo)) return true;
         return false;
     }
 
@@ -168,6 +259,14 @@ public class LudoAcessibilidadeService extends AccessibilityService {
 
     /** Clica no primeiro elemento cujo texto/descrição contém um dos alvos. */
     public boolean clicarPorTexto(String... alvos) {
+        for (String alvoBruto : alvos) {
+            if (AutonomyOrchestrator.isSensitiveActionLabel(alvoBruto)) {
+                ultimoErro = "clique bloqueado em alvo sensivel";
+                ultimoEstado = "bloqueado: acao sensivel";
+                return false;
+            }
+        }
+        if (telaSensivel()) return false;
         List<AccessibilityNodeInfo> nos = todosOsNos();
         for (String alvoBruto : alvos) {
             String alvo = normalizar(alvoBruto);
@@ -175,15 +274,20 @@ public class LudoAcessibilidadeService extends AccessibilityService {
             // 1ª passada: igualdade; 2ª: contém.
             for (int passada = 0; passada < 2; passada++) {
                 for (AccessibilityNodeInfo no : nos) {
-                    if (no.isPassword()) continue;
+                    if (campoSensivel(no)) continue;
                     String r = normalizar(rotulo(no));
                     boolean casa = passada == 0 ? r.equals(alvo) : r.contains(alvo);
                     if (!casa) continue;
                     AccessibilityNodeInfo clicavel = clicavelDe(no);
                     if (clicavel != null
-                            && clicavel.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                            && clicavel.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                        ultimoEstado = "clicou em elemento da tela";
                         return true;
-                    if (tocarNo(no)) return true;
+                    }
+                    if (tocarNo(no)) {
+                        ultimoEstado = "tocou em elemento da tela";
+                        return true;
+                    }
                 }
             }
         }
@@ -210,9 +314,16 @@ public class LudoAcessibilidadeService extends AccessibilityService {
      * editável vazio. Recusa campo de senha.
      */
     public boolean digitarEmCampo(String texto, String... dicas) {
+        if (telaSensivel()) return false;
+        for (String dica : dicas) {
+            if (AutonomyOrchestrator.isSensitiveFieldLabel(dica)) {
+                ultimoErro = "digitacao bloqueada em campo sensivel";
+                return false;
+            }
+        }
         List<AccessibilityNodeInfo> editaveis = new ArrayList<>();
         for (AccessibilityNodeInfo no : todosOsNos())
-            if (no.isEditable() && !no.isPassword() && no.isEnabled()) editaveis.add(no);
+            if (no.isEditable() && !campoSensivel(no) && no.isEnabled()) editaveis.add(no);
         if (editaveis.isEmpty()) return false;
 
         AccessibilityNodeInfo escolhido = null;
@@ -249,6 +360,8 @@ public class LudoAcessibilidadeService extends AccessibilityService {
                 ok = escolhido.performAction(AccessibilityNodeInfo.ACTION_PASTE);
             }
         }
+        ultimoEstado = ok ? "digitou em campo da tela" : "nao conseguiu digitar";
+        if (!ok) ultimoErro = "digitacao nao aceita pelo campo";
         return ok;
     }
 

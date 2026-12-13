@@ -20,7 +20,7 @@ if [ "$MODO" = "minimo" ]; then
 else
   SRC=$APP/java/br/com/oppa/MainActivity.java
   SAIDA=$HOME/workspace/ludo.apk
-  VCODE=25; VNAME=0.8.4
+  VCODE=26; VNAME=0.9.0
 fi
 
 # 1) Recursos do app (sem recursos de biblioteca: nao ha biblioteca)
@@ -57,7 +57,7 @@ $BT/aapt dump resources $W/base.apk | grep -E "drawable/ludo_personagem:|mipmap/
 # 3) Compila R.java + MainActivity.java contra android.jar
 FONTES="$SRC"
 if [ "$MODO" != "minimo" ]; then
-  FONTES="$FONTES $APP/java/br/com/oppa/LudoAcessibilidadeService.java"
+  FONTES="$FONTES $APP/java/br/com/oppa/LudoAcessibilidadeService.java $APP/java/br/com/oppa/IntentRouter.java $APP/java/br/com/oppa/VoiceStateMachine.java $APP/java/br/com/oppa/AutonomyOrchestrator.java"
 fi
 javac -encoding UTF-8 -source 17 -target 17 -cp $SDK/platforms/android-35/android.jar:$W/vosk-aar/classes.jar:$W/jna-aar/classes.jar \
   -d $W/classes $W/gen/br/com/oppa/R.java $FONTES

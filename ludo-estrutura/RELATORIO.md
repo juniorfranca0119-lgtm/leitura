@@ -870,3 +870,50 @@ em aparelho neste ambiente — roteiro: instalar por cima, conferir
 Home limpa (3D de frente, microfone, texto), dizer "que horas são",
 abrir Conversar (histórico), Ferramentas (atalhos/autonomia) e
 Perfil (diagnóstico + Testar voz + interruptores).
+
+## 0.9.0 — IntentRouter + VoiceStateMachine + AutonomyOrchestrator
+Codigo colado pelo Senhor Jun (outra IA) melhorado e integrado como
+classes proprias, sem duplicacao: IntentRouter.java (puro, testavel:
+normalizacao acentos/caixa/pontuacao; parar/cancelar so com intencao
+clara; gestos diretos; Wallet demonstracao; abrir app com variacoes e
+"abre X e faz Y" como autonomia; pesquisa web x busca em app; e-mail so
+com verbo de acao ou fluxo pendente, pergunta sobre e-mail segue
+conversa; comandos locais ampliados; fluxo pendente generico
+coleta/confirmacao com prioridade e cancelamento; explicacao ao
+Gemini), VoiceStateMachine.java (IDLE/WAKE_VOSK/CAPTURING/PROCESSING/
+SPEAKING/RECOVERING; microfone exclusivo Vosk x SpeechRecognizer;
+cooldown pos-erro agendando a captura pedida em vez de descartar;
+timeouts de captura/processamento/fala; barge-in microfone/personagem;
+conversa continua opcional; foreground/background; animacao 3D por
+estado; diagnostico do estado) e AutonomyOrchestrator.java (limite de
+8 passos no agente generico; parar se repetir a mesma acao com a tela
+igual ou apos 2 acoes sem mudanca de tela, via fingerprint da arvore;
+parar se usuario mandar; rotulos sensiveis proibidos; evidencia de
+e-mail). MainActivity refatorada para usar as tres no fluxo voz/texto
+(toque, wake, captura, TTS, roteamento, tarefas), sem quebrar comandos
+atuais; tap-to-talk e texto sempre disponiveis; wake desligado por
+padrao (opt-in no Perfil). LudoAcessibilidadeService: fingerprintTela,
+motivoTelaSensivel ampliado (senha/PIN/codigo/pagamento/cobranca/
+autenticacao), campo sensivel mascarado e recusado em leitura/clique/
+digitacao, evidenciaEmailEnviado, ultimo estado/erro. E-mail: duas
+confirmacoes explicitas (resumo e final antes de Enviar) e so marca
+enviado com evidencia real na tela (aviso de enviado ou escrita fechou
+e inbox voltou); sem evidencia, avisa conferir no Gmail/Enviados.
+Diagnostico (Perfil + copiavel): ultimo estado e ultimo erro por
+subsistema — Vosk, SpeechRecognizer, TTS, Gemini, Acessibilidade,
+WebView 3D — mais maquina de voz, ultima decisao do roteador e
+orquestrador. Testes locais: IntentRouterTest 63/63 e
+AutonomyOrchestratorTest 20/20 (javac + main, pt-BR). Versao v0.9.0
+visivel na tela (versionCode 26). APK 46.828.775 bytes, SHA-256
+4de5bf3c7c293c902dc30d503d0df4b45ab06e2032928f49b96bb29e7e6d936b,
+assinatura v2/v3 verificada (mesmo certificado 5aa340b5…d597dcc,
+instala por cima), pacote br.com.oppa, minSdk 26, targetSdk 35, dex
+com IntentRouter/VoiceStateMachine/AutonomyOrchestrator e zero
+AndroidX, assets ludo3d + modelo Vosk conferidos. Baseline 0.8.4
+guardada em ~/workspace/ludo-0.8.4-baseline.apk. NAO testado em
+aparelho neste ambiente — roteiro: instalar por cima; Home limpa
+v0.9.0; toque no microfone "que horas sao"; texto "pula", "qual meu
+saldo", "como mando um e-mail?"; ligar wake, dizer "Ludo!" e dar
+comando; interromper tocando no Ludo enquanto ele fala; "manda um
+e-mail" coletando campos e confirmando; tarefa em app conferindo
+parada sem progresso/sensivel; Perfil > diagnostico por subsistema.
